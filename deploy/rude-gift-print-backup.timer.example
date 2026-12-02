@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily encrypted Rude Gift Print data backup
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+Persistent=true
+RandomizedDelaySec=20m
+Unit=rude-gift-print-backup.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f7f5f1">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Rude Gift Print — panel administratora</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/admin.js" defer></script>
+  </head>
+  <body class="admin-body">
+    <header class="admin-topbar">
+      <a class="admin-brand" href="/">Rude Gift Print <span>PANEL ADMINISTRATORA</span></a>
+      <div class="admin-topbar-label"><span class="admin-live-dot"></span> PANEL ADMINISTRATORA</div>
+    </header>
+
+    <main class="admin-main">
+      <section class="admin-login-card" id="adminSetup" hidden>
+        <p class="eyebrow">STREFA PRYWATNA <span>/</span> KONFIGURACJA</p>
+        <h1>Panel zamówień.</h1>
+        <p>Ustaw dane administratora i klucz aplikacji uwierzytelniającej na serwerze, aby włączyć bezpieczne logowanie. Panel nie ma domyślnego hasła.</p>
+        <div class="admin-setup-note"><strong>Konfiguracja serwera</strong><code>ADMIN_USERNAME</code><code>ADMIN_PASSWORD</code><code>ADMIN_TOTP_SECRET</code><small>Hasło powinno mieć co najmniej 10 znaków. Ustaw długi, losowy klucz TOTP, dodaj go do aplikacji uwierzytelniającej i nie wpisuj sekretów do kodu strony.</small></div>
+        <a class="admin-back-link" href="/">Wróć do sklepu <span aria-hidden="true">↗</span></a>
+      </section>
+
+      <section class="admin-login-card" id="adminLogin" hidden>
+        <p class="eyebrow">STREFA PRYWATNA <span>/</span> LOGOWANIE</p>
+        <h1>Zamówienia<br>pod kontrolą.</h1>
+        <p>Zaloguj się, aby zobaczyć płatne zamówienia i zarządzać ich realizacją.</p>
+        <form class="admin-login-form" id="adminLoginForm">
+          <label for="adminUsername">Nazwa użytkownika</label>
+          <input id="adminUsername" name="username" autocomplete="username" required>
+          <label for="adminPassword">Hasło</label>
+          <input id="adminPassword" name="password" type="password" autocomplete="current-password" required>
+          <div class="admin-mfa-field" id="adminMfaField" hidden>
+            <label for="adminOtp">Kod z aplikacji uwierzytelniającej</label>
+            <input id="adminOtp" name="otp" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code">
+            <small>Wpisz aktualny, sześciocyfrowy kod.</small>
+          </div>
+          <p class="admin-form-error" id="loginError" role="alert" hidden></p>
+          <button class="button button-dark" type="submit">Zaloguj się <span aria-hidden="true">↗</span></button>
+        </form>
+        <a class="admin-back-link" href="/">Wróć do sklepu <span aria-hidden="true">↗</span></a>
+      </section>
+
+      <section class="admin-dashboard" id="adminDashboard" hidden>
+        <div class="admin-heading-row">
+          <div>
+            <p class="eyebrow">RUDE GIFT PRINT <span>/</span> ADMIN</p>
+            <h1>Panel sklepu.</h1>
+          </div>
+          <div class="admin-heading-actions">
+            <span class="admin-secure-label"><span class="admin-live-dot"></span> Prywatny panel</span>
+            <button class="admin-logout" id="adminLogout" type="button">Wyloguj</button>
+          </div>
+        </div>
+
+        <nav class="admin-nav" aria-label="Sekcje panelu">
+          <button type="button" data-admin-view="orders" aria-current="page">Zamówienia</button>
+          <button type="button" data-admin-view="support" aria-current="false">Zwroty i reklamacje</button>
+          <button type="button" data-admin-view="homepage" aria-current="false">Strona główna</button>
+          <button type="button" data-admin-view="size-guides" aria-current="false">Tabele rozmiarów</button>
+          <button type="button" data-admin-view="retention" aria-current="false">Retencja danych</button>
+        </nav>
+
+        <section class="admin-view" id="ordersView" aria-label="Zamówienia">
+        <div class="admin-stats" aria-label="Podsumowanie zamówień">
+          <article><span>Nowe</span><strong id="statNew">0</strong></article>
+          <article><span>W realizacji</span><strong id="statProcessing">0</strong></article>
+          <article><span>Wysłane</span><strong id="statShipped">0</strong></article>
+          <article><span>Oczekujące na płatność</span><strong id="statWaiting">0</strong></article>
+        </div>
+
+        <div class="admin-toolbar">
+          <div class="admin-order-intro"><h2>Lista zamówień</h2><p id="orderCount" aria-live="polite">Ładuję zamówienia…</p></div>
+          <div class="admin-filters">
+            <label class="sr-only" for="orderSearch">Szukaj zamówienia</label>
+            <input id="orderSearch" type="search" placeholder="Szukaj po kliencie lub e-mailu">
+            <label class="sr-only" for="orderStatusFilter">Filtruj status</label>
+            <select id="orderStatusFilter">
+              <option value="">Wszystkie statusy</option>
+              <option value="waiting">Oczekuje na płatność</option>
+              <option value="new">Nowe</option>
+              <option value="processing">W realizacji</option>
+              <option value="packed">Spakowane</option>
+              <option value="shipped">Wysłane</option>
+              <option value="delivered">Dostarczone</option>
+              <option value="cancelled">Anulowane</option>
+            </select>
+            <button class="admin-refresh" id="refreshOrders" type="button" aria-label="Odśwież zamówienia">Odśwież <span aria-hidden="true">↻</span></button>
+          </div>
+        </div>
+
+        <p class="admin-notice" id="adminNotice" role="status" hidden></p>
+        <div class="admin-orders" id="ordersList" aria-live="polite"></div>
+        <section class="admin-empty" id="ordersEmpty" hidden>
+          <span aria-hidden="true">—</span>
+          <h2>Brak zamówień</h2>
+          <p>Opłacone zamówienia pojawią się tutaj po odebraniu potwierdzenia ze Stripe.</p>
+        </section>
+        <p class="admin-data-note">Dane zamówień są przechowywane prywatnie na serwerze. Dostępny jest maksymalnie ostatni 200 zamówień.</p>
+        </section>
+
+        <section class="admin-view admin-support-view" id="supportView" aria-label="Zwroty i reklamacje" hidden>
+          <div class="admin-support-toolbar">
+            <div><p class="eyebrow">OBSŁUGA KLIENTA <span>/</span> ZGŁOSZENIA</p><h2>Zwroty i reklamacje.</h2><p id="supportRequestCount" aria-live="polite">Ładuję zgłoszenia…</p></div>
+            <button class="admin-refresh" id="refreshSupportRequests" type="button">Odśwież <span aria-hidden="true">↻</span></button>
+          </div>
+          <div class="admin-support-list" id="supportRequestsList" aria-live="polite"></div>
+          <section class="admin-empty" id="supportRequestsEmpty" hidden>
+            <span aria-hidden="true">—</span><h2>Brak zgłoszeń</h2><p>Nowe formularze klientów pojawią się tutaj.</p>
+          </section>
+          <p class="admin-data-note">Formularze i zdjęcia są przechowywane prywatnie na serwerze. Dostęp mają wyłącznie zalogowani administratorzy.</p>
+        </section>
+
+        <section class="admin-view admin-home-view" id="homepageView" aria-label="Edycja strony głównej" hidden>
+          <div class="admin-home-heading">
+            <div>
+              <p class="eyebrow">SKLEP <span>/</span> WYGLĄD</p>
+              <h2>Slajdy strony głównej.</h2>
+              <p>Twórz slajdy z bestsellerami, nowościami lub pomysłami na prezent. Każdy ma własne zdjęcie, treść i link, a slajdy przechodzą automatycznie.</p>
+            </div>
+            <a class="admin-preview-link" href="/sklep" target="_blank" rel="noopener">Otwórz sklep <span aria-hidden="true">↗</span></a>
+          </div>
+          <div class="admin-home-settings">
+            <label for="homepageInterval">Automatyczne przejście</label>
+            <select id="homepageInterval">
+              <option value="4500">Co 4,5 sekundy</option>
+              <option value="6500">Co 6,5 sekundy</option>
+              <option value="9000">Co 9 sekund</option>
+              <option value="12000">Co 12 sekund</option>
+            </select>
+            <span>Odwiedzający mogą też zmieniać slajdy strzałkami, kropkami i klawiaturą.</span>
+          </div>
+          <div class="admin-home-slides" id="homepageSlides" aria-live="polite"></div>
+          <div class="admin-home-actions">
+            <button class="admin-home-add" id="addHomepageSlide" type="button">＋ Dodaj slajd</button>
+            <div>
+              <p id="homepageStatus" role="status" aria-live="polite"></p>
+              <button class="button button-dark" id="saveHomepage" type="button">Zapisz slajdy <span aria-hidden="true">↗</span></button>
+            </div>
+          </div>
+          <p class="admin-data-note">Możesz dodać maksymalnie 8 slajdów. Zdjęcia JPG, PNG lub WebP mogą mieć do 4 MB. Zapisane obrazy są używane w banerze sklepu.</p>
+        </section>
+
+        <section class="admin-view admin-size-guides-view" id="sizeGuideView" aria-label="Tabele rozmiarów" hidden>
+          <div class="admin-home-heading">
+            <div><p class="eyebrow">KATALOG <span>/</span> ROZMIARY</p><h2>Tabele rozmiarów.</h2><p>Dodaj jedną grafikę dla każdej kombinacji działu i kategorii. Zapisana rozmiarówka będzie widoczna na stronach wszystkich produktów w tej grupie.</p></div>
+          </div>
+          <div class="admin-size-guide-selectors">
+            <label for="sizeGuideDepartment">Dział<select id="sizeGuideDepartment"><option value="men">Męskie</option><option value="women">Damskie</option><option value="kids">Dziecięce</option></select></label>
+            <label for="sizeGuideCategory">Kategoria<select id="sizeGuideCategory"><option value="pants">Spodnie</option><option value="blouses">Bluzki</option><option value="hoodies">Bluzy</option></select></label>
+          </div>
+          <div class="admin-size-guide-editor" id="sizeGuideEditor"></div>
+          <div class="admin-home-actions"><p id="sizeGuideStatus" role="status" aria-live="polite"></p><button class="button button-dark" id="saveSizeGuide" type="button" disabled>Zapisz grafikę <span aria-hidden="true">↗</span></button></div>
+          <p class="admin-data-note">Wgraj JPG, PNG lub WebP do 4 MB. Dla czytelnych wymiarów najlepiej przygotować grafikę o szerokości co najmniej 1200 px.</p>
+        </section>
+
+        <section class="admin-view admin-retention-view" id="retentionView" aria-label="Retencja danych" hidden>
+          <div class="admin-home-heading"><div><p class="eyebrow">DANE <span>/</span> PRZECHOWYWANIE</p><h2>Retencja danych.</h2><p>Sklep codziennie usuwa z bazy i prywatnych załączników rekordy, których przyjęty okres przechowywania upłynął.</p></div></div>
+          <div class="admin-retention-status" id="retentionSummary" role="status" aria-live="polite">Sprawdzam bazę danych…</div>
+          <div class="admin-retention-policies" id="retentionPolicies"></div>
+          <div class="admin-home-actions"><p id="retentionActionStatus" role="status" aria-live="polite"></p><button class="button button-dark" id="runRetentionNow" type="button">Uruchom czyszczenie teraz <span aria-hidden="true">↻</span></button></div>
+          <p class="admin-data-note">Otwarte zwroty i reklamacje pozostają w panelu. Kopie zapasowe mają osobny cykl usuwania; automatyczne skracanie ich retencji jest ustawione na 35 dni, kiedy usługa kopii zostanie skonfigurowana.</p>
+        </section>
+      </section>
+    </main>
+  </body>
+</html>

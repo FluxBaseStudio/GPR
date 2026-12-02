@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f7f5f1">
+    <meta name="description" content="Odkrywaj ubrania i dodatki Rude Gift Print — wybierz produkt, wariant oraz dostawę dopasowaną do siebie.">
+    <title data-title-suffix="sklep">Rude Gift Print — sklep</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/site.js" defer></script>
+    <script src="/cart.js" defer></script>
+    <script src="/shop.js" defer></script>
+  </head>
+  <body data-page="shop">
+    <div class="announcement">RUDE GIFT PRINT <span aria-hidden="true">·</span> POMYSŁY, KTÓRE ZOSTAJĄ NA DŁUŻEJ</div>
+    <header class="site-header store-header">
+      <a class="store-brand" href="/" aria-label="Rude Gift Print — sklep">
+        <span class="store-brand-name" data-brand-name>Rude Gift Print</span>
+        <span class="store-brand-note">GIFT PRINT</span>
+      </a>
+      <form class="header-search" id="productSearchForm" role="search">
+        <label class="sr-only" for="productSearch">Szukaj w sklepie</label>
+        <input id="productSearch" type="search" placeholder="Szukaj produktów" autocomplete="off">
+        <button type="submit" aria-label="Szukaj"><span aria-hidden="true">⌕</span></button>
+      </form>
+      <div class="header-actions">
+        <a class="header-link" href="/informacje">Kontakt</a>
+        <button class="cart-trigger" id="cartOpen" type="button" aria-haspopup="dialog" aria-controls="cartDialog" aria-label="Koszyk, 0 produktów">Torba <span id="cartCount">0</span></button>
+      </div>
+    </header>
+    <nav class="store-nav" aria-label="Działy sklepu">
+      <a href="/sklep?department=men">Męskie</a>
+      <a href="/sklep?department=women">Damskie</a>
+      <a href="/sklep?department=kids">Dziecięce</a>
+      <a href="/sklep?department=all&amp;category=accessories">Akcesoria</a>
+      <a href="/sklep?department=all">Cały sklep</a>
+    </nav>
+
+    <main class="shop-main">
+      <section class="shop-hero" id="shopHero" aria-roledescription="karuzela" aria-labelledby="shopHeroTitle">
+        <div class="shop-hero-copy">
+          <p class="eyebrow" data-slide-eyebrow>RUDE GIFT PRINT <span>/</span> SKLEP ONLINE</p>
+          <h1 id="shopHeroTitle" data-slide-title>Pomysł, który zostaje.</h1>
+          <p data-slide-description>Odkrywaj ubrania i dodatki, które sprawdzą się na co dzień i jako prezent.</p>
+          <a class="button button-light" data-slide-cta href="#catalog">Odkryj sklep <span aria-hidden="true">↘</span></a>
+        </div>
+        <div class="shop-hero-photo">
+          <img data-slide-image src="https://images.unsplash.com/photo-1753162660733-45bcad593b16?auto=format&amp;fit=crop&amp;w=1600&amp;q=85" alt="Dwie projektantki w jasnej pracowni odzieżowej" fetchpriority="high">
+          <span class="photo-caption" data-slide-caption>OD PIERWSZEGO POMYSŁU DO GOTOWEGO PROJEKTU</span>
+          <div class="shop-hero-controls" id="shopHeroControls" aria-label="Sterowanie slajdami" hidden>
+            <button type="button" data-slide-prev aria-label="Poprzedni slajd">←</button>
+            <div class="shop-hero-dots" data-slide-dots aria-label="Wybierz slajd"></div>
+            <span class="shop-hero-position" data-slide-position aria-live="polite">1 / 1</span>
+            <button type="button" data-slide-next aria-label="Następny slajd">→</button>
+            <button class="shop-hero-pause" type="button" data-slide-pause aria-pressed="false">Pauza</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="catalog-section" id="catalog" aria-labelledby="catalogTitle">
+        <div class="shop-heading-row">
+          <div>
+            <p class="eyebrow">SKLEP <span>/</span> KOLEKCJA</p>
+            <h2 id="catalogTitle">Znajdź coś wyjątkowego</h2>
+          </div>
+          <p class="product-count" id="productCount" aria-live="polite"></p>
+        </div>
+
+        <nav class="department-tabs" aria-label="Działy produktów">
+          <button class="department-tab is-active" type="button" data-department="all" aria-pressed="true">Wszystko</button>
+          <button class="department-tab" type="button" data-department="men" aria-pressed="false">Męskie</button>
+          <button class="department-tab" type="button" data-department="women" aria-pressed="false">Damskie</button>
+          <button class="department-tab" type="button" data-department="kids" aria-pressed="false">Dziecięce</button>
+        </nav>
+
+        <div class="catalog-toolbar">
+          <nav class="category-tabs" aria-label="Kategorie produktów">
+            <button class="category-tab is-active" type="button" data-category="" aria-pressed="true">Wszystko</button>
+            <button class="category-tab" type="button" data-category="pants" aria-pressed="false">Spodnie</button>
+            <button class="category-tab" type="button" data-category="blouses" aria-pressed="false">Bluzki</button>
+            <button class="category-tab" type="button" data-category="hoodies" aria-pressed="false">Bluzy</button>
+            <button class="category-tab" type="button" data-category="sweaters" aria-pressed="false">Swetry</button>
+            <button class="category-tab" type="button" data-category="accessories" aria-pressed="false">Akcesoria</button>
+          </nav>
+          <span class="catalog-source-label">RUDE GIFT PRINT</span>
+        </div>
+
+        <div class="catalog-grid" id="catalogGrid" aria-live="polite"></div>
+        <div class="catalog-loading" id="catalogLoading" role="status" aria-label="Ładowanie produktów" hidden>
+          <span class="sr-only">Ładowanie produktów</span>
+          <div class="product-skeleton" aria-hidden="true"><div class="product-skeleton-media"></div><div class="product-skeleton-line"></div><div class="product-skeleton-line short"></div></div>
+          <div class="product-skeleton" aria-hidden="true"><div class="product-skeleton-media"></div><div class="product-skeleton-line"></div><div class="product-skeleton-line short"></div></div>
+          <div class="product-skeleton" aria-hidden="true"><div class="product-skeleton-media"></div><div class="product-skeleton-line"></div><div class="product-skeleton-line short"></div></div>
+          <div class="product-skeleton" aria-hidden="true"><div class="product-skeleton-media"></div><div class="product-skeleton-line"></div><div class="product-skeleton-line short"></div></div>
+        </div>
+        <section class="catalog-empty" id="catalogEmpty" hidden aria-live="polite">
+          <p class="eyebrow">SKLEP <span>/</span> WYNIKI</p>
+          <h3 id="catalogEmptyTitle">Brak produktów w tym widoku.</h3>
+          <p id="catalogEmptyMessage">Zmień dział lub kategorię, aby zobaczyć inne produkty.</p>
+          <a class="text-link" id="catalogEmptyAllLink" href="/sklep?department=all">Pokaż cały sklep <span aria-hidden="true">↗</span></a>
+        </section>
+        <p class="catalog-search-empty" id="searchEmpty" role="status" hidden>Nie znaleziono produktów dla tego wyszukiwania. <button id="clearSearch" type="button">Wyczyść wyszukiwanie</button></p>
+        <p class="catalog-status" id="catalogStatus" role="status" hidden><span></span> <button id="retryCatalog" type="button">Spróbuj ponownie</button></p>
+        <div class="catalog-actions">
+          <button class="button button-dark" id="loadMore" type="button" hidden>Pokaż więcej produktów <span aria-hidden="true">↓</span></button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <a class="footer-wordmark" href="/" data-brand-name>Rude Gift Print</a>
+      <div class="footer-company">
+        <strong>Rude sp. z o.o.</strong>
+        <span>ul. Majora Hubala 108, 95-054 Wola Zaradzyńska</span>
+        <span>KRS 0001137246 · NIP 7312089284 · REGON 540136454 · kapitał zakładowy 5 000 zł</span>
+        <span>Sąd Rejonowy dla Łodzi-Śródmieścia w Łodzi, XX Wydział Gospodarczy KRS</span>
+        <a href="mailto:kontakt@rude-gp.pl">kontakt@rude-gp.pl</a>
+        <a href="tel:+48422070250">42 207 0250</a>
+      </div>
+      <nav class="footer-nav" aria-label="Informacje">
+        <a href="/informacje">Informacje i regulaminy</a>
+        <a href="/informacje#regulamin">Regulamin sklepu</a>
+        <a href="/informacje#prywatnosc">Prywatność</a>
+        <a href="/informacje#dostawa">Dostawa i zwroty</a>
+        <a href="/informacje#zwroty-reklamacje">Zgłoś zwrot lub reklamację</a>
+        <a href="/informacje#prywatnosc" data-open-cookie-info>Cookies i pamięć przeglądarki</a>
+      </nav>
+    </footer>
+
+    <div class="dialog-backdrop" id="cartBackdrop" hidden>
+      <aside class="cart-dialog" id="cartDialog" role="dialog" aria-modal="true" aria-labelledby="cartTitle" tabindex="-1">
+        <div class="cart-heading">
+          <div><p class="eyebrow">RUDE GIFT PRINT <span>/</span> ZAMÓWIENIE</p><h2 id="cartTitle">Twoja torba</h2></div>
+          <button class="icon-button" id="cartClose" type="button" aria-label="Zamknij koszyk">×</button>
+        </div>
+        <div class="cart-items" id="cartItems"></div>
+        <div class="cart-empty" id="cartEmpty"><p class="eyebrow">TWOJA TORBA <span>/</span> 00</p><h3>Jeszcze nic tu nie ma.</h3><p>Wróć do kolekcji i dodaj produkt, który Ci się podoba.</p><a class="text-link" href="#catalog" id="cartEmptyShopLink">Przeglądaj produkty <span aria-hidden="true">↗</span></a></div>
+        <section class="cart-delivery" id="cartDelivery" aria-labelledby="cartDeliveryTitle" hidden>
+          <div class="cart-delivery-heading"><div><p class="eyebrow">DOSTAWA <span>/</span> WYBIERZ OPCJĘ</p><h3 id="cartDeliveryTitle">Gdzie wysłać zamówienie?</h3></div></div>
+          <label class="cart-country-label" for="deliveryCountry">Kraj dostawy</label>
+          <select id="deliveryCountry" autocomplete="country-name" aria-describedby="deliveryOptionsNote"></select>
+          <div class="delivery-option-list" id="deliveryOptions" role="radiogroup" aria-label="Metoda dostawy"></div>
+          <p class="delivery-options-note" id="deliveryOptionsNote">Stała opłata sklepu za zamówienie. Dostępne metody zależą od kraju.</p>
+          <div class="delivery-point-notice" id="deliveryPointNotice" hidden>
+            <p id="deliveryPointLabel">Wybór konkretnego punktu odbioru</p>
+            <button class="delivery-point-button" id="deliveryChoosePoint" type="button" disabled>Wybór punktu odbioru jest chwilowo niedostępny</button>
+          </div>
+        </section>
+        <div class="cart-summary" id="cartSummary">
+          <div><span>Produkty</span><strong id="cartSubtotal">0,00 zł</strong></div>
+          <div id="cartDeliveryTotalRow" hidden><span id="cartDeliveryTotalLabel">Dostawa</span><strong id="cartDeliveryTotal">—</strong></div>
+          <div class="cart-summary-total" id="cartTotalRow" hidden><span>Razem</span><strong id="cartTotal">—</strong></div>
+          <p>Dostawa jest doliczana do kwoty zamówienia w bezpiecznej płatności Stripe.</p>
+        </div>
+        <label class="checkout-policy-acceptance" id="checkoutPolicyWrap" for="checkoutPoliciesAccepted" hidden>
+          <input id="checkoutPoliciesAccepted" type="checkbox" required>
+          <span>Akceptuję <a href="/informacje#regulamin">regulamin sklepu</a> i potwierdzam zapoznanie się z <a href="/informacje#dostawa">zasadami dostawy</a> oraz <a href="/informacje#prywatnosc">informacją o prywatności</a>.</span>
+        </label>
+        <button class="button button-dark cart-checkout" id="checkoutButton" type="button" disabled>Przejdź do płatności <span aria-hidden="true">↗</span></button>
+        <p class="cart-readiness-note" id="cartReadinessNote" hidden></p>
+        <p class="checkout-status" id="checkoutStatus" role="status" aria-live="polite"></p>
+        <button class="cart-continue" id="cartContinue" type="button">Kontynuuj zakupy</button>
+      </aside>
+    </div>
+    <div class="dialog-backdrop delivery-point-backdrop" id="deliveryPointBackdrop" hidden>
+      <section class="delivery-point-dialog" id="deliveryPointDialog" role="dialog" aria-modal="true" aria-labelledby="deliveryPointDialogTitle" tabindex="-1">
+        <div class="cart-heading">
+          <div><p class="eyebrow">RUDE GIFT PRINT <span>/</span> PUNKT ODBIORU</p><h2 id="deliveryPointDialogTitle">Wybierz punkt odbioru</h2></div>
+          <button class="icon-button" id="deliveryPointClose" type="button" aria-label="Zamknij wybór punktu">×</button>
+        </div>
+        <p class="delivery-map-status" id="deliveryMapStatus" role="status" aria-live="polite">Ładowanie mapy…</p>
+        <div class="delivery-point-map" id="deliveryPointMap"></div>
+      </section>
+    </div>
+  </body>
+</html>

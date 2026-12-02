@@ -1,0 +1,16 @@
+# Temporary HTTP-only site used to obtain the first Let's Encrypt certificate.
+# Keep only during initial certificate issuance; replace it with nginx-rude-gp.conf.example.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name rude-gp.pl www.rude-gp.pl;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+        default_type text/plain;
+    }
+
+    location / {
+        return 404;
+    }
+}

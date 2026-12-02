@@ -1,0 +1,25 @@
+[Unit]
+Description=Encrypted off-site backup of Rude Gift Print customer data
+RequiresMountsFor=/mnt/rude-gift-print-backups
+After=remote-fs.target
+ConditionPathIsMountPoint=/mnt/rude-gift-print-backups
+
+[Service]
+Type=oneshot
+User=rude-store
+Group=rude-store
+UMask=0077
+TimeoutStartSec=15min
+EnvironmentFile=/etc/rude-gift-print/backup.env
+ExecStart=/usr/local/sbin/rude-gift-print-backup-data
+NoNewPrivileges=true
+PrivateDevices=true
+PrivateTmp=true
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectSystem=strict
+ReadOnlyPaths=/srv/rude-gift-print/current/data
+ReadWritePaths=/mnt/rude-gift-print-backups
+RestrictAddressFamilies=AF_UNIX

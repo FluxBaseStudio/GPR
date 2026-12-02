@@ -1,0 +1,32 @@
+[Unit]
+Description=Rude Gift Print online store
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rude-store
+Group=rude-store
+WorkingDirectory=/srv/rude-gift-print/current
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=3000
+Environment=PUBLIC_SITE_URL=https://rude-gp.pl
+EnvironmentFile=/etc/rude-gift-print/store.env
+ExecStart=/usr/bin/node /srv/rude-gift-print/current/server.js
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ReadWritePaths=/srv/rude-gift-print/current/data
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target

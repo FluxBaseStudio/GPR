@@ -1,0 +1,13 @@
+{
+  "name": "rude-gift-print",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.16.0 <23 || >=24 <25 || >=26 <27"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  }
+}

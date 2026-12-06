@@ -1,20 +1,14 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "version": 2,
-  "builds": [
-    {
-      "src": "server.js",
-      "use": "@vercel/node"
-    }
-  ],
   "routes": [
     {
       "src": "/(.*)",
-      "dest": "/server.js?__vercel_path=/$1"
+      "dest": "/api/index?__vercel_path=/$1"
     }
   ],
   "functions": {
-    "server.js": {
+    "api/index.js": {
       "includeFiles": "{public/**,config/**}"
     }
   },
@@ -23,5 +17,5 @@
       "path": "/api/cron/retention",
       "schedule": "0 3 * * *"
     }
-  }
+  ]
 }

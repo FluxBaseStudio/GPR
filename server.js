@@ -1,11 +1,25 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmodSync, createReadStream, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { PassThrough, Readable } from 'node:stream';
 import { isIP } from 'node:net';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sendOrderEmail, sendSupportReceiptEmail, smtpReady } from './mail.js';
-import { getDatabaseCounts, initializeDatabase, readAppState, readCollection, readSetting, writeAppState, writeCollection, writeSetting } from './database.js';
+import {
+  DatabaseUnavailableError,
+  getDatabaseCounts,
+  hasPersistentDatabase,
+  initializeDatabase,
+  initializeVercelDatabase,
+  readAppState,
+  readCollection,
+  readSetting,
+  withDatabaseRequest,
+  writeAppState,
+  writeCollection,
+  writeSetting,
+} from './database.js';
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const PUBLIC_DIR = join(ROOT, 'public');
@@ -20,6 +34,7 @@ const SIZE_GUIDES_SETTING_KEY = 'size_guides';
 const HOMEPAGE_MEDIA_DIR = join(DATA_DIR, 'homepage-media');
 const SIZE_GUIDE_MEDIA_DIR = join(DATA_DIR, 'size-guide-media');
 const DELIVERY_OPTIONS_PATH = join(ROOT, 'config', 'delivery-options.json');
+const IS_VERCEL = process.env.VERCEL === '1';
 const testStripeBase = process.env.TEST_STRIPE_API_BASE_URL || '';
 const API_BASE = process.env.NODE_ENV === 'test'
   ? (/^http:\/\/127\.0\.0\.1:\d{1,5}\/v1$/.test(testStripeBase) ? testStripeBase : 'http://127.0.0.1:1/v1')
@@ -36,9 +51,11 @@ const EU_CUSTOMS_TERRITORY_CODES = new Set([
 const MAX_HOMEPAGE_SLIDES = 8;
 const MAX_HOMEPAGE_IMAGE_BYTES = 4 * 1024 * 1024;
 const MAX_SIZE_GUIDE_IMAGE_BYTES = 4 * 1024 * 1024;
+const MAX_VERCEL_INLINE_IMAGE_BYTES = 3 * 1024 * 1024;
 const ORPHAN_HOMEPAGE_IMAGE_MAX_AGE_MS = 30 * 24 * 60 * 60_000;
 const MAX_SUPPORT_ATTACHMENT_BYTES = 3 * 1024 * 1024;
 const MAX_SUPPORT_ATTACHMENT_TOTAL_BYTES = 12 * 1024 * 1024;
+const MAX_VERCEL_SUPPORT_ATTACHMENT_TOTAL_BYTES = 2.5 * 1024 * 1024;
 const MAX_SUPPORT_ATTACHMENTS = 5;
 const ORDER_RETENTION_YEARS_AFTER_YEAR_END = 6;
 const SUPPORT_RETENTION_YEARS_AFTER_RESOLUTION = 6;
@@ -121,18 +138,24 @@ function loadDotEnv() {
 
 loadDotEnv();
 
-initializeDatabase({
-  dataDir: DATA_DIR,
-  legacyPaths: {
-    orders: ORDERS_PATH,
-    supportRequests: SUPPORT_REQUESTS_PATH,
-    emailOutbox: EMAIL_OUTBOX_PATH,
-    homepageContent: HOMEPAGE_CONTENT_PATH,
-  },
-});
+if (IS_VERCEL) {
+  await initializeVercelDatabase();
+} else {
+  initializeDatabase({
+    dataDir: DATA_DIR,
+    legacyPaths: {
+      orders: ORDERS_PATH,
+      supportRequests: SUPPORT_REQUESTS_PATH,
+      emailOutbox: EMAIL_OUTBOX_PATH,
+      homepageContent: HOMEPAGE_CONTENT_PATH,
+    },
+  });
+}
 
 const PORT = Number.parseInt(process.env.PORT || '3000', 10);
-const PUBLIC_SITE_URL = (process.env.PUBLIC_SITE_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
+const vercelHost = process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL || '';
+const defaultSiteUrl = IS_VERCEL && vercelHost ? `https://${vercelHost}` : `http://localhost:${PORT}`;
+const PUBLIC_SITE_URL = (process.env.PUBLIC_SITE_URL || defaultSiteUrl).replace(/\/$/, '');
 const storeInfo = JSON.parse(readFileSync(STORE_INFO_PATH, 'utf8'));
 const deliveryConfig = JSON.parse(readFileSync(DELIVERY_OPTIONS_PATH, 'utf8'));
 const deliverySummaryNames = {
@@ -164,6 +187,38 @@ class HttpError extends Error {
     super(message);
     this.status = status;
     this.code = code;
+  }
+}
+
+async function putPrivateBlob(pathname, bytes, contentType) {
+  try {
+    const { put } = await import('@vercel/blob');
+    await put(pathname, bytes, {
+      access: 'private',
+      addRandomSuffix: false,
+      contentType,
+      cacheControlMaxAge: 60,
+    });
+  } catch {
+    throw new HttpError(503, 'Trwały magazyn plików Vercel Blob nie jest podłączony lub jest niedostępny.', 'blob_storage_unavailable');
+  }
+}
+
+async function getPrivateBlob(pathname) {
+  try {
+    const { get } = await import('@vercel/blob');
+    return await get(pathname, { access: 'private' });
+  } catch {
+    throw new HttpError(503, 'Trwały magazyn plików Vercel Blob jest niedostępny.', 'blob_storage_unavailable');
+  }
+}
+
+async function deletePrivateBlob(pathname) {
+  try {
+    const { del } = await import('@vercel/blob');
+    await del(pathname, { access: 'private' });
+  } catch {
+    throw new HttpError(503, 'Trwały magazyn plików Vercel Blob jest niedostępny.', 'blob_storage_unavailable');
   }
 }
 
@@ -538,6 +593,7 @@ function legalInfoReady() {
 }
 
 function checkoutReadiness() {
+  const databaseReady = hasPersistentDatabase();
   const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET || '';
   const checkoutExplicitlyEnabled = process.env.CHECKOUT_ENABLED === 'true';
   const validDeliveryConfig = deliveryConfigIsValid();
@@ -573,8 +629,9 @@ function checkoutReadiness() {
   const deliveryReady = validDeliveryConfig && deliveryRatesConfirmed && pickupSelectionReady;
   const transactionalEmailReady = smtpReady(storeInfo);
   const paidInvoiceEmailReady = process.env.STRIPE_PAID_INVOICE_EMAILS_CONFIRMED === 'true';
-  const checkoutReady = checkoutExplicitlyEnabled && catalogReady && webhookReady && deliveryReady && siteUrlIsSecure && livePaymentsSiteReady && storeLegalInfoReady && validContactEmail && transactionalEmailReady && taxConfigurationReady && customsExportReady && dataHandlingReady && adminSecurityReady && backupConfigurationReady;
+  const checkoutReady = databaseReady && checkoutExplicitlyEnabled && catalogReady && webhookReady && deliveryReady && siteUrlIsSecure && livePaymentsSiteReady && storeLegalInfoReady && validContactEmail && transactionalEmailReady && taxConfigurationReady && customsExportReady && dataHandlingReady && adminSecurityReady && backupConfigurationReady;
   return {
+    databaseReady,
     catalogReady,
     webhookReady,
     transactionalEmailReady,
@@ -817,7 +874,9 @@ function adminIsConfigured() {
   const username = process.env.ADMIN_USERNAME || '';
   const password = process.env.ADMIN_PASSWORD || '';
   const credentialsReady = username.length >= 3 && password.length >= 10 && !/CHANGE_ME|REPLACE_ME/i.test(password);
-  return credentialsReady && (!adminMfaIsRequired() || Boolean(adminTotpSecretBytes()));
+  const sessionSecret = process.env.ADMIN_SESSION_SECRET || '';
+  const sessionSecretReady = !IS_VERCEL || (sessionSecret.length >= 32 && !/CHANGE_ME|REPLACE_ME/i.test(sessionSecret));
+  return credentialsReady && sessionSecretReady && (!adminMfaIsRequired() || Boolean(adminTotpSecretBytes()));
 }
 
 function constantTimeTextEqual(actual, expected) {
@@ -842,6 +901,21 @@ function readCookie(req, name) {
 
 function getAdminSession(req) {
   const token = readCookie(req, ADMIN_SESSION_COOKIE);
+  if (IS_VERCEL) {
+    const match = token.match(/^s_([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]{43})$/);
+    if (!match) return null;
+    const expected = createHmac('sha256', process.env.ADMIN_SESSION_SECRET || '').update(match[1]).digest('base64url');
+    const suppliedSignature = Buffer.from(match[2]);
+    const expectedSignature = Buffer.from(expected);
+    if (suppliedSignature.length !== expectedSignature.length || !timingSafeEqual(suppliedSignature, expectedSignature)) return null;
+    let payload;
+    try { payload = Buffer.from(match[1], 'base64url').toString('utf8').split('.'); } catch { return null; }
+    const expiresAt = Number(payload[0]);
+    const issuedAt = Number(payload[1]);
+    const revokedBefore = Number(readAppState('admin_sessions_revoked_before') || 0);
+    return Number.isSafeInteger(expiresAt) && expiresAt > Date.now() &&
+      Number.isSafeInteger(issuedAt) && issuedAt > revokedBefore ? token : null;
+  }
   if (!/^[A-Za-z0-9_-]{40,50}$/.test(token)) return null;
   const expiresAt = adminSessions.get(token);
   if (!expiresAt || expiresAt <= Date.now()) {
@@ -1082,14 +1156,17 @@ async function uploadAdminSizeGuideImage(req, res) {
   enforceRateLimit(req, { maxRequests: 20, windowMs: 60_000 });
   requireAdmin(req);
   assertSameOrigin(req);
-  const body = await readJson(req, 6 * 1024 * 1024);
+  const body = await readJson(req, IS_VERCEL ? 4.3 * 1024 * 1024 : 6 * 1024 * 1024);
   const match = typeof body?.imageData === 'string'
     ? body.imageData.match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/)
     : null;
   if (!match) throw new HttpError(400, 'Wybierz zdjęcie JPG, PNG lub WebP.', 'invalid_image');
   const bytes = Buffer.from(match[2], 'base64');
-  if (!bytes.length || bytes.length > MAX_SIZE_GUIDE_IMAGE_BYTES || bytes.toString('base64').replace(/=+$/, '') !== match[2].replace(/=+$/, '')) {
-    throw new HttpError(413, 'Grafika jest za duża albo ma nieprawidłowy format. Maksymalny rozmiar to 4 MB.', 'invalid_image');
+  const maxBytes = IS_VERCEL ? MAX_VERCEL_INLINE_IMAGE_BYTES : MAX_SIZE_GUIDE_IMAGE_BYTES;
+  if (!bytes.length || bytes.length > maxBytes || bytes.toString('base64').replace(/=+$/, '') !== match[2].replace(/=+$/, '')) {
+    throw new HttpError(413, IS_VERCEL
+      ? 'Grafika jest za duża albo ma nieprawidłowy format. Maksymalny rozmiar to 3 MB.'
+      : 'Grafika jest za duża albo ma nieprawidłowy format. Maksymalny rozmiar to 4 MB.', 'invalid_image');
   }
   const detectedType = bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
     ? 'png'
@@ -1103,9 +1180,13 @@ async function uploadAdminSizeGuideImage(req, res) {
   }
   const extension = detectedType === 'jpeg' ? 'jpg' : detectedType;
   const filename = `${randomBytes(16).toString('hex')}.${extension}`;
-  mkdirSync(SIZE_GUIDE_MEDIA_DIR, { recursive: true, mode: 0o700 });
-  chmodSync(SIZE_GUIDE_MEDIA_DIR, 0o700);
-  writeFileSync(join(SIZE_GUIDE_MEDIA_DIR, filename), bytes, { flag: 'wx', mode: 0o600 });
+  if (IS_VERCEL) {
+    await putPrivateBlob(`size-guide-media/${filename}`, bytes, `image/${detectedType === 'jpeg' ? 'jpeg' : detectedType}`);
+  } else {
+    mkdirSync(SIZE_GUIDE_MEDIA_DIR, { recursive: true, mode: 0o700 });
+    chmodSync(SIZE_GUIDE_MEDIA_DIR, 0o700);
+    writeFileSync(join(SIZE_GUIDE_MEDIA_DIR, filename), bytes, { flag: 'wx', mode: 0o600 });
+  }
   sendJson(res, 201, { image: `/size-guide-media/${filename}` });
 }
 
@@ -1229,15 +1310,18 @@ async function uploadAdminHomepageImage(req, res) {
   enforceRateLimit(req, { maxRequests: 20, windowMs: 60_000 });
   requireAdmin(req);
   assertSameOrigin(req);
-  const body = await readJson(req, 6 * 1024 * 1024);
+  const body = await readJson(req, IS_VERCEL ? 4.3 * 1024 * 1024 : 6 * 1024 * 1024);
   const match = typeof body?.imageData === 'string'
     ? body.imageData.match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/)
     : null;
   if (!match) throw new HttpError(400, 'Wybierz zdjęcie JPG, PNG lub WebP.', 'invalid_image');
 
   const bytes = Buffer.from(match[2], 'base64');
-  if (!bytes.length || bytes.length > MAX_HOMEPAGE_IMAGE_BYTES || bytes.toString('base64').replace(/=+$/, '') !== match[2].replace(/=+$/, '')) {
-    throw new HttpError(413, 'Zdjęcie jest za duże lub ma nieprawidłowy format. Maksymalny rozmiar to 4 MB.', 'invalid_image');
+  const maxBytes = IS_VERCEL ? MAX_VERCEL_INLINE_IMAGE_BYTES : MAX_HOMEPAGE_IMAGE_BYTES;
+  if (!bytes.length || bytes.length > maxBytes || bytes.toString('base64').replace(/=+$/, '') !== match[2].replace(/=+$/, '')) {
+    throw new HttpError(413, IS_VERCEL
+      ? 'Zdjęcie jest za duże lub ma nieprawidłowy format. Maksymalny rozmiar to 3 MB.'
+      : 'Zdjęcie jest za duże lub ma nieprawidłowy format. Maksymalny rozmiar to 4 MB.', 'invalid_image');
   }
   const detectedType = bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
     ? 'png'
@@ -1252,9 +1336,13 @@ async function uploadAdminHomepageImage(req, res) {
 
   const extension = detectedType === 'jpeg' ? 'jpg' : detectedType;
   const filename = `${randomBytes(16).toString('hex')}.${extension}`;
-  mkdirSync(HOMEPAGE_MEDIA_DIR, { recursive: true, mode: 0o700 });
-  chmodSync(HOMEPAGE_MEDIA_DIR, 0o700);
-  writeFileSync(join(HOMEPAGE_MEDIA_DIR, filename), bytes, { flag: 'wx', mode: 0o600 });
+  if (IS_VERCEL) {
+    await putPrivateBlob(`media/${filename}`, bytes, `image/${detectedType === 'jpeg' ? 'jpeg' : detectedType}`);
+  } else {
+    mkdirSync(HOMEPAGE_MEDIA_DIR, { recursive: true, mode: 0o700 });
+    chmodSync(HOMEPAGE_MEDIA_DIR, 0o700);
+    writeFileSync(join(HOMEPAGE_MEDIA_DIR, filename), bytes, { flag: 'wx', mode: 0o600 });
+  }
   sendJson(res, 201, { image: `/media/${filename}` });
 }
 
@@ -1453,8 +1541,11 @@ function createSupportRequest(body) {
       throw new HttpError(400, 'Format pliku nie zgadza się z zawartością zdjęcia.', 'support_attachment_type_mismatch');
     }
     totalBytes += bytes.length;
-    if (totalBytes > MAX_SUPPORT_ATTACHMENT_TOTAL_BYTES) {
-      throw new HttpError(400, 'Łączny rozmiar zdjęć nie może przekraczać 12 MB.', 'support_attachments_too_large');
+    const totalLimit = IS_VERCEL ? MAX_VERCEL_SUPPORT_ATTACHMENT_TOTAL_BYTES : MAX_SUPPORT_ATTACHMENT_TOTAL_BYTES;
+    if (totalBytes > totalLimit) {
+      throw new HttpError(400, IS_VERCEL
+        ? 'Łączny rozmiar zdjęć nie może przekraczać 2,5 MB.'
+        : 'Łączny rozmiar zdjęć nie może przekraczać 12 MB.', 'support_attachments_too_large');
     }
     const id = `att_${randomBytes(8).toString('hex')}`;
     attachmentFiles.push({ id, name, contentType, size: bytes.length, filename: `${id}.${extension}`, bytes });
@@ -1481,7 +1572,7 @@ function createSupportRequest(body) {
 async function submitSupportRequest(req, res) {
   enforceRateLimit(req, { maxRequests: 5, windowMs: 15 * 60_000 });
   assertSameOrigin(req);
-  const body = await readJson(req, 18 * 1024 * 1024);
+  const body = await readJson(req, IS_VERCEL ? 4 * 1024 * 1024 : 18 * 1024 * 1024);
   if (typeof body?.website === 'string' && body.website.trim()) {
     sendJson(res, 202, { accepted: true });
     return;
@@ -1489,20 +1580,30 @@ async function submitSupportRequest(req, res) {
   const { request: supportRequest, attachmentFiles } = createSupportRequest(body);
   const attachmentDirectory = join(SUPPORT_ATTACHMENTS_DIR, supportRequest.id);
   let confirmationEmailQueued = false;
-  mkdirSync(attachmentDirectory, { recursive: true, mode: 0o700 });
-  chmodSync(SUPPORT_ATTACHMENTS_DIR, 0o700);
-  chmodSync(attachmentDirectory, 0o700);
+  const uploadedAttachments = [];
+  if (!IS_VERCEL) {
+    mkdirSync(attachmentDirectory, { recursive: true, mode: 0o700 });
+    chmodSync(SUPPORT_ATTACHMENTS_DIR, 0o700);
+    chmodSync(attachmentDirectory, 0o700);
+  }
   try {
     for (const attachment of attachmentFiles) {
-      const path = join(attachmentDirectory, attachment.filename);
-      writeFileSync(path, attachment.bytes, { flag: 'wx', mode: 0o600 });
-      chmodSync(path, 0o600);
+      if (IS_VERCEL) {
+        const pathname = `support/${supportRequest.id}/${attachment.filename}`;
+        await putPrivateBlob(pathname, attachment.bytes, attachment.contentType);
+        uploadedAttachments.push(pathname);
+      } else {
+        const path = join(attachmentDirectory, attachment.filename);
+        writeFileSync(path, attachment.bytes, { flag: 'wx', mode: 0o600 });
+        chmodSync(path, 0o600);
+      }
     }
   } catch (error) {
     for (const attachment of attachmentFiles) {
       const path = join(attachmentDirectory, attachment.filename);
-      if (existsSync(path)) unlinkSync(path);
+      if (!IS_VERCEL && existsSync(path)) unlinkSync(path);
     }
+    await Promise.all(uploadedAttachments.map((pathname) => deletePrivateBlob(pathname).catch(() => {})));
     throw error;
   }
   try {
@@ -1514,15 +1615,16 @@ async function submitSupportRequest(req, res) {
     } catch {}
     for (const attachment of attachmentFiles) {
       const path = join(attachmentDirectory, attachment.filename);
-      if (existsSync(path)) unlinkSync(path);
+      if (!IS_VERCEL && existsSync(path)) unlinkSync(path);
     }
-    try { rmdirSync(attachmentDirectory); } catch {}
+    if (!IS_VERCEL) try { rmdirSync(attachmentDirectory); } catch {}
+    await Promise.all(uploadedAttachments.map((pathname) => deletePrivateBlob(pathname).catch(() => {})));
     throw error;
   }
   sendJson(res, 201, { accepted: true, requestId: supportRequest.id, confirmationEmailQueued });
 }
 
-function serveSupportAttachment(req, res, requestId, attachmentId) {
+async function serveSupportAttachment(req, res, requestId, attachmentId) {
   enforceRateLimit(req, { maxRequests: 60, windowMs: 60_000 });
   requireAdmin(req);
   if (!/^zg_[a-z0-9]+_[a-f0-9]{10}$/.test(requestId) || !/^att_[a-f0-9]{16}$/.test(attachmentId)) {
@@ -1533,21 +1635,30 @@ function serveSupportAttachment(req, res, requestId, attachmentId) {
   if (!attachment || !['image/jpeg', 'image/png', 'image/webp'].includes(attachment.contentType) || !/^att_[a-f0-9]{16}\.(?:jpg|png|webp)$/.test(attachment.filename || '')) {
     throw new HttpError(404, 'Nie znaleziono zdjęcia.', 'not_found');
   }
-  const filePath = join(SUPPORT_ATTACHMENTS_DIR, requestId, attachment.filename);
-  if (!existsSync(filePath)) throw new HttpError(404, 'Nie znaleziono zdjęcia.', 'not_found');
   const safeName = attachment.name.replace(/[\r\n"\\]/g, '_').slice(0, 120) || 'zdjecie';
-  res.writeHead(200, {
+  const headers = {
     'Content-Type': attachment.contentType,
     'Content-Length': String(attachment.size),
     'Content-Disposition': `inline; filename="photo"; filename*=UTF-8''${encodeURIComponent(safeName)}`,
     'Cache-Control': 'private, no-store',
     'X-Content-Type-Options': 'nosniff',
     'Cross-Origin-Resource-Policy': 'same-origin',
-  });
+  };
   if (req.method === 'HEAD') {
+    res.writeHead(200, headers);
     res.end();
     return;
   }
+  if (IS_VERCEL) {
+    const blob = await getPrivateBlob(`support/${requestId}/${attachment.filename}`);
+    if (!blob || blob.statusCode !== 200 || !blob.stream) throw new HttpError(404, 'Nie znaleziono zdjęcia.', 'not_found');
+    res.writeHead(200, headers);
+    Readable.fromWeb(blob.stream).pipe(res);
+    return;
+  }
+  const filePath = join(SUPPORT_ATTACHMENTS_DIR, requestId, attachment.filename);
+  if (!existsSync(filePath)) throw new HttpError(404, 'Nie znaleziono zdjęcia.', 'not_found');
+  res.writeHead(200, headers);
   createReadStream(filePath).pipe(res);
 }
 
@@ -1612,12 +1723,17 @@ function orderRetentionDeadline(order) {
   return new Date(Date.UTC(transactionYear + ORDER_RETENTION_YEARS_AFTER_YEAR_END + 1, 0, 1));
 }
 
-function deleteSupportAttachments(request) {
+async function deleteSupportAttachments(request) {
   if (!/^zg_[a-z0-9]+_[a-f0-9]{10}$/.test(request?.id || '')) return 0;
   const directory = join(SUPPORT_ATTACHMENTS_DIR, request.id);
   let removed = 0;
   for (const attachment of Array.isArray(request.attachments) ? request.attachments : []) {
     if (!/^att_[a-f0-9]{16}\.(?:jpg|png|webp)$/.test(attachment?.filename || '')) continue;
+    if (IS_VERCEL) {
+      await deletePrivateBlob(`support/${request.id}/${attachment.filename}`);
+      removed += 1;
+      continue;
+    }
     const path = join(directory, attachment.filename);
     try {
       if (existsSync(path) && lstatSync(path).isFile()) {
@@ -1632,7 +1748,7 @@ function deleteSupportAttachments(request) {
   return removed;
 }
 
-function runRetentionCleanup() {
+async function runRetentionCleanup() {
   const now = new Date();
   const activeSupportReferences = new Set(readSupportRequests()
     .filter((request) => request.status !== 'resolved')
@@ -1649,13 +1765,19 @@ function runRetentionCleanup() {
 
   const requests = readSupportRequests();
   let deletedAttachments = 0;
-  const retainedRequests = requests.filter((request) => {
-    if (request.status !== 'resolved') return true;
+  const retainedRequests = [];
+  for (const request of requests) {
+    if (request.status !== 'resolved') {
+      retainedRequests.push(request);
+      continue;
+    }
     const deadline = dateAfterYears(request.resolvedAt || request.updatedAt || request.createdAt, SUPPORT_RETENTION_YEARS_AFTER_RESOLUTION);
-    if (!deadline || deadline > now) return true;
-    deletedAttachments += deleteSupportAttachments(request);
-    return false;
-  });
+    if (!deadline || deadline > now) {
+      retainedRequests.push(request);
+      continue;
+    }
+    deletedAttachments += await deleteSupportAttachments(request);
+  }
   const deletedSupportRequests = requests.length - retainedRequests.length;
   if (deletedSupportRequests) writeSupportRequests(retainedRequests);
 
@@ -1686,7 +1808,7 @@ function adminRetentionStatus(req, res) {
   let lastRun = null;
   try { lastRun = JSON.parse(readAppState('last_retention_run') || 'null'); } catch {}
   sendJson(res, 200, {
-    database: 'SQLite',
+    database: IS_VERCEL ? 'PostgreSQL' : 'SQLite',
     counts: getDatabaseCounts(),
     lastRun,
     nextRun: lastRun?.at ? new Date(Date.parse(lastRun.at) + RETENTION_INTERVAL_MS).toISOString() : new Date(Date.now() + RETENTION_INTERVAL_MS).toISOString(),
@@ -1702,7 +1824,7 @@ async function runAdminRetentionCleanup(req, res) {
   enforceRateLimit(req, { maxRequests: 10, windowMs: 60_000 });
   requireAdmin(req);
   assertSameOrigin(req);
-  sendJson(res, 200, { result: runRetentionCleanup() });
+  sendJson(res, 200, { result: await runRetentionCleanup() });
 }
 
 function isStorePrice(price) {
@@ -2170,11 +2292,20 @@ async function adminLogin(req, res) {
     throw new HttpError(401, 'Nieprawidłowe dane logowania lub kod uwierzytelniający.', 'admin_login_failed');
   }
   const now = Date.now();
-  for (const [token, expiresAt] of adminSessions) {
-    if (expiresAt <= now) adminSessions.delete(token);
+  let token;
+  if (IS_VERCEL) {
+    const revokedBefore = Number(readAppState('admin_sessions_revoked_before') || 0);
+    const issuedAt = Math.max(now, revokedBefore + 1);
+    const payload = Buffer.from(`${issuedAt + ADMIN_SESSION_LIFETIME}.${issuedAt}.${randomBytes(18).toString('base64url')}`).toString('base64url');
+    const signature = createHmac('sha256', process.env.ADMIN_SESSION_SECRET).update(payload).digest('base64url');
+    token = `s_${payload}.${signature}`;
+  } else {
+    for (const [existingToken, expiresAt] of adminSessions) {
+      if (expiresAt <= now) adminSessions.delete(existingToken);
+    }
+    token = randomBytes(32).toString('base64url');
+    adminSessions.set(token, now + ADMIN_SESSION_LIFETIME);
   }
-  const token = randomBytes(32).toString('base64url');
-  adminSessions.set(token, now + ADMIN_SESSION_LIFETIME);
   setAdminCookie(res, token, Math.floor(ADMIN_SESSION_LIFETIME / 1000));
   sendJson(res, 200, { authenticated: true });
 }
@@ -2182,7 +2313,8 @@ async function adminLogin(req, res) {
 function adminLogout(req, res) {
   assertSameOrigin(req);
   const token = getAdminSession(req);
-  if (token) adminSessions.delete(token);
+  if (token && IS_VERCEL) writeAppState('admin_sessions_revoked_before', Date.now());
+  else if (token) adminSessions.delete(token);
   setAdminCookie(res, '', 0);
   sendJson(res, 200, { authenticated: false });
 }
@@ -2472,9 +2604,25 @@ async function serveProductPage(productId, res) {
   res.end(html);
 }
 
-function serveHomepageMedia(pathname, req, res) {
+async function serveHomepageMedia(pathname, req, res) {
   const match = pathname.match(/^\/media\/([a-f0-9]{32}\.(?:jpg|png|webp))$/);
   if (!match) throw new HttpError(404, 'Nie znaleziono zdjęcia.', 'not_found');
+  if (IS_VERCEL) {
+    const blob = await getPrivateBlob(`media/${match[1]}`);
+    if (!blob || blob.statusCode !== 200 || !blob.stream) throw new HttpError(404, 'Nie znaleziono zdjęcia.', 'not_found');
+    res.writeHead(200, {
+      'Content-Type': blob.blob.contentType || CONTENT_TYPES[extname(match[1])] || 'application/octet-stream',
+      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Cross-Origin-Resource-Policy': 'same-origin',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    Readable.fromWeb(blob.stream).pipe(res);
+    return;
+  }
   const imagePath = join(HOMEPAGE_MEDIA_DIR, match[1]);
   if (!existsSync(imagePath)) throw new HttpError(404, 'Nie znaleziono zdjęcia.', 'not_found');
   res.writeHead(200, {
@@ -2489,9 +2637,25 @@ function serveHomepageMedia(pathname, req, res) {
   createReadStream(imagePath).pipe(res);
 }
 
-function serveSizeGuideMedia(pathname, req, res) {
+async function serveSizeGuideMedia(pathname, req, res) {
   const match = pathname.match(/^\/size-guide-media\/([a-f0-9]{32}\.(?:jpg|png|webp))$/);
   if (!match) throw new HttpError(404, 'Nie znaleziono grafiki tabeli rozmiarów.', 'not_found');
+  if (IS_VERCEL) {
+    const blob = await getPrivateBlob(`size-guide-media/${match[1]}`);
+    if (!blob || blob.statusCode !== 200 || !blob.stream) throw new HttpError(404, 'Nie znaleziono grafiki tabeli rozmiarów.', 'not_found');
+    res.writeHead(200, {
+      'Content-Type': blob.blob.contentType || CONTENT_TYPES[extname(match[1])] || 'application/octet-stream',
+      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Cross-Origin-Resource-Policy': 'same-origin',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    Readable.fromWeb(blob.stream).pipe(res);
+    return;
+  }
   const imagePath = join(SIZE_GUIDE_MEDIA_DIR, match[1]);
   if (!existsSync(imagePath)) throw new HttpError(404, 'Nie znaleziono grafiki tabeli rozmiarów.', 'not_found');
   res.writeHead(200, {
@@ -2516,6 +2680,64 @@ function serveStatic(pathname, res) {
     'Cache-Control': pathname === '/admin' ? 'no-store' : 'no-cache',
   });
   createReadStream(filePath).pipe(res);
+}
+
+function restoreVercelRequestPath(req) {
+  if (!IS_VERCEL || typeof req.url !== 'string') return;
+  try {
+    const rewrittenUrl = new URL(req.url, PUBLIC_SITE_URL);
+    const originalPath = rewrittenUrl.searchParams.get('__vercel_path');
+    if (!originalPath || !originalPath.startsWith('/') || originalPath.startsWith('//')) return;
+    rewrittenUrl.searchParams.delete('__vercel_path');
+    const remainingQuery = rewrittenUrl.searchParams.toString();
+    req.url = `${originalPath}${remainingQuery ? `?${remainingQuery}` : ''}`;
+  } catch {
+    // Let the regular request handler return its standard invalid-URL response.
+  }
+}
+
+function requestNeedsPersistentDatabase(req) {
+  if (!req.url) return true;
+  let pathname;
+  try { pathname = new URL(req.url, PUBLIC_SITE_URL).pathname; } catch { return true; }
+  if (!pathname.startsWith('/api/')) return false;
+  if (req.method === 'GET' && [
+    '/api/homepage',
+    '/api/store-info',
+    '/api/products',
+    '/api/delivery/dpd-points',
+  ].includes(pathname)) return false;
+  return !(req.method === 'GET' && /^\/api\/products\/prod_[A-Za-z0-9]+$/.test(pathname));
+}
+
+function requestUsesDatabase(req) {
+  if (!req.url) return true;
+  let pathname;
+  try { pathname = new URL(req.url, PUBLIC_SITE_URL).pathname; } catch { return true; }
+  return pathname === '/api/homepage'
+    || pathname === '/produkt'
+    || pathname.startsWith('/produkt/')
+    || /^\/api\/products\/prod_[A-Za-z0-9]+$/.test(pathname)
+    || requestNeedsPersistentDatabase(req);
+}
+
+function createDeferredResponse(target) {
+  const staged = new PassThrough();
+  const headers = new Map();
+  let statusCode = 200;
+  staged.setHeader = (name, value) => { headers.set(String(name).toLowerCase(), [name, value]); return staged; };
+  staged.getHeader = (name) => headers.get(String(name).toLowerCase())?.[1];
+  staged.writeHead = (status, responseHeaders = {}) => {
+    statusCode = status;
+    for (const [name, value] of Object.entries(responseHeaders)) staged.setHeader(name, value);
+    return staged;
+  };
+  staged.commit = () => {
+    target.writeHead(statusCode, Object.fromEntries([...headers.values()].map(([name, value]) => [name, value])));
+    staged.pipe(target);
+  };
+  staged.discard = () => { staged.destroy(); };
+  return staged;
 }
 
 async function handleRequest(req, res) {
@@ -2614,6 +2836,14 @@ async function handleRequest(req, res) {
       await runAdminRetentionCleanup(req, res);
       return;
     }
+    if (url.pathname === '/api/cron/retention' && req.method === 'GET') {
+      const cronSecret = process.env.CRON_SECRET || '';
+      if (!cronSecret || req.headers.authorization !== `Bearer ${cronSecret}`) {
+        throw new HttpError(401, 'Nieprawidłowe uwierzytelnienie zadania harmonogramu.', 'cron_auth_required');
+      }
+      sendJson(res, 200, { result: await runRetentionCleanup() });
+      return;
+    }
     if (url.pathname === '/api/admin/size-guides' && req.method === 'GET') {
       enforceRateLimit(req, { maxRequests: 60, windowMs: 60_000 });
       requireAdmin(req);
@@ -2646,7 +2876,7 @@ async function handleRequest(req, res) {
     }
     const supportAttachmentMatch = url.pathname.match(/^\/api\/admin\/support-requests\/(zg_[a-z0-9]+_[a-f0-9]{10})\/attachments\/(att_[a-f0-9]{16})$/);
     if (supportAttachmentMatch && (req.method === 'GET' || req.method === 'HEAD')) {
-      serveSupportAttachment(req, res, supportAttachmentMatch[1], supportAttachmentMatch[2]);
+      await serveSupportAttachment(req, res, supportAttachmentMatch[1], supportAttachmentMatch[2]);
       return;
     }
     const supportRequestMatch = url.pathname.match(/^\/api\/admin\/support-requests\/(zg_[a-z0-9]+_[a-f0-9]{10})$/);
@@ -2674,14 +2904,14 @@ async function handleRequest(req, res) {
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         throw new HttpError(405, 'Ta metoda nie jest dostępna.', 'method_not_allowed');
       }
-      serveHomepageMedia(url.pathname, req, res);
+      await serveHomepageMedia(url.pathname, req, res);
       return;
     }
     if (url.pathname.startsWith('/size-guide-media/')) {
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         throw new HttpError(405, 'Ta metoda nie jest dostępna.', 'method_not_allowed');
       }
-      serveSizeGuideMedia(url.pathname, req, res);
+      await serveSizeGuideMedia(url.pathname, req, res);
       return;
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -2693,30 +2923,69 @@ async function handleRequest(req, res) {
   }
 }
 
-const server = createServer((req, res) => {
-  handleRequest(req, res).catch((error) => sendError(res, error));
-});
-
-server.listen(PORT, process.env.HOST || '127.0.0.1', () => {
-  if (process.env.NODE_ENV !== 'production' && /^(?:sk|rk)_live_/.test(process.env.STRIPE_SECRET_KEY || '')) {
-    console.info(process.env.ALLOW_LIVE_STRIPE_KEY_IN_DEVELOPMENT === 'true'
-      ? 'Stripe live dopuszczony lokalnie na wyraźne żądanie; checkout nadal wymaga HTTPS i pełnej gotowości.'
-      : 'Lokalny serwer ignoruje klucz Stripe live.');
+export default async function vercelHandler(req, res) {
+  restoreVercelRequestPath(req);
+  setSecurityHeaders(res);
+  if (!hasPersistentDatabase() && requestNeedsPersistentDatabase(req)) {
+    sendJson(res, 503, {
+      error: 'persistent_storage_required',
+      message: 'Ta funkcja wymaga podłączonej trwałej bazy danych. Sklep nie zapisze zamówienia ani zgłoszenia do pamięci tymczasowej.',
+    });
+    return;
   }
-  console.info(`Sklep działa na ${PUBLIC_SITE_URL}`);
-  console.info('Dane sklepu są zapisywane w lokalnej bazie SQLite.');
-  if (!checkoutReadiness().catalogReady) console.info('Oferta jest nieaktywna — sprawdź lokalną konfigurację sklepu.');
-  if (!smtpReady(storeInfo)) console.info('E-maile transakcyjne oczekują na konfigurację SMTP.');
-  processEmailOutbox().catch((error) => console.error('Nie udało się uruchomić kolejki e-mail:', error?.message || 'unknown_error'));
-  try { runRetentionCleanup(); } catch (error) { console.error('Automatyczne czyszczenie danych nie powiodło się:', error?.message || 'unknown_error'); }
-});
 
-const emailWorkerIntervalMs = process.env.NODE_ENV === 'test' ? 50 : 15_000;
-const emailWorkerTimer = setInterval(() => {
-  processEmailOutbox().catch((error) => console.error('Błąd kolejki e-mail:', error?.message || 'unknown_error'));
-}, emailWorkerIntervalMs);
-emailWorkerTimer.unref();
-const retentionTimer = setInterval(() => {
-  try { runRetentionCleanup(); } catch (error) { console.error('Automatyczne czyszczenie danych nie powiodło się:', error?.message || 'unknown_error'); }
-}, RETENTION_INTERVAL_MS);
-retentionTimer.unref();
+  if (!hasPersistentDatabase() || !requestUsesDatabase(req)) {
+    await handleRequest(req, res);
+    return;
+  }
+
+  const staged = createDeferredResponse(res);
+  try {
+    await withDatabaseRequest(async () => {
+      await handleRequest(req, staged);
+      if (String(req.url || '').includes('/api/')) await processEmailOutbox();
+    });
+    staged.commit();
+  } catch (error) {
+    staged.discard();
+    if (error instanceof DatabaseUnavailableError) {
+      sendJson(res, 503, {
+        error: 'persistent_storage_unavailable',
+        message: 'Trwała baza danych jest chwilowo niedostępna. Nie zapisano zamówienia ani zgłoszenia.',
+      });
+      return;
+    }
+    console.error('Vercel request failed:', error?.message || 'unknown error');
+    sendJson(res, 500, { error: 'internal_error', message: 'Wystąpił błąd serwera. Spróbuj ponownie później.' });
+  }
+}
+
+if (!IS_VERCEL) {
+  const server = createServer((req, res) => {
+    handleRequest(req, res).catch((error) => sendError(res, error));
+  });
+
+  server.listen(PORT, process.env.HOST || '127.0.0.1', async () => {
+    if (process.env.NODE_ENV !== 'production' && /^(?:sk|rk)_live_/.test(process.env.STRIPE_SECRET_KEY || '')) {
+      console.info(process.env.ALLOW_LIVE_STRIPE_KEY_IN_DEVELOPMENT === 'true'
+        ? 'Stripe live dopuszczony lokalnie na wyraźne żądanie; checkout nadal wymaga HTTPS i pełnej gotowości.'
+        : 'Lokalny serwer ignoruje klucz Stripe live.');
+    }
+    console.info(`Sklep działa na ${PUBLIC_SITE_URL}`);
+    console.info('Dane sklepu są zapisywane w lokalnej bazie SQLite.');
+    if (!checkoutReadiness().catalogReady) console.info('Oferta jest nieaktywna — sprawdź lokalną konfigurację sklepu.');
+    if (!smtpReady(storeInfo)) console.info('E-maile transakcyjne oczekują na konfigurację SMTP.');
+    processEmailOutbox().catch((error) => console.error('Nie udało się uruchomić kolejki e-mail:', error?.message || 'unknown_error'));
+    try { await runRetentionCleanup(); } catch (error) { console.error('Automatyczne czyszczenie danych nie powiodło się:', error?.message || 'unknown_error'); }
+  });
+
+  const emailWorkerIntervalMs = process.env.NODE_ENV === 'test' ? 50 : 15_000;
+  const emailWorkerTimer = setInterval(() => {
+    processEmailOutbox().catch((error) => console.error('Błąd kolejki e-mail:', error?.message || 'unknown_error'));
+  }, emailWorkerIntervalMs);
+  emailWorkerTimer.unref();
+  const retentionTimer = setInterval(() => {
+    runRetentionCleanup().catch((error) => console.error('Automatyczne czyszczenie danych nie powiodło się:', error?.message || 'unknown_error'));
+  }, RETENTION_INTERVAL_MS);
+  retentionTimer.unref();
+}

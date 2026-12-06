@@ -8,7 +8,7 @@ if (supportRequestForm) {
   const supportPhoneInput = document.getElementById('supportPhone');
   const maxAttachmentCount = 5;
   const maxAttachmentBytes = 3 * 1024 * 1024;
-  const maxAttachmentTotalBytes = 12 * 1024 * 1024;
+  const maxAttachmentTotalBytes = 2.5 * 1024 * 1024;
   const acceptedImageTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
   function setSupportStatus(message, isError = false) {
@@ -70,7 +70,7 @@ if (supportRequestForm) {
       }
     }
     if (totalBytes > maxAttachmentTotalBytes) {
-      setSupportStatus('Łączny rozmiar zdjęć nie może przekraczać 12 MB.', true);
+      setSupportStatus('Łączny rozmiar zdjęć nie może przekraczać 2,5 MB.', true);
       return;
     }
 

@@ -139,7 +139,7 @@ function renderSizeGuideEditor() {
       return;
     }
     if (file.size > 4 * 1024 * 1024) {
-      sizeGuideStatus.textContent = 'Grafika może mieć maksymalnie 4 MB.';
+      sizeGuideStatus.textContent = 'Grafika może mieć maksymalnie 3 MB.';
       return;
     }
     clearSizeGuidePreview(key);
@@ -384,7 +384,7 @@ function createHomepageSlideCard(slide, index) {
     const file = fileInput.files?.[0];
     if (!file) return;
     if (file.size > 4 * 1024 * 1024) {
-      homepageStatus.textContent = 'Zdjęcie musi mieć maksymalnie 4 MB.';
+      homepageStatus.textContent = 'Zdjęcie musi mieć maksymalnie 3 MB.';
       fileInput.value = '';
       return;
     }

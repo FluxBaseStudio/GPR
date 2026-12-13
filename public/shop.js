@@ -187,11 +187,15 @@ async function loadProducts({ append = false } = {}) {
       grid.replaceChildren();
       productCount.textContent = '';
       catalogEmpty.hidden = true;
-      catalogStatus.querySelector('span').textContent = response.status === 503
-        ? 'Oferta jest chwilowo niedostępna. Wróć później albo skontaktuj się z nami.'
-        : 'Nie udało się wczytać produktów. Spróbuj ponownie albo skontaktuj się z nami.';
+      const catalogNotConfigured = payload.error === 'products_not_configured';
+      catalogStatus.querySelector('span').textContent = catalogNotConfigured
+        ? 'Katalog produktów jest teraz niedostępny. Napisz do nas, a pomożemy Ci.'
+        : response.status === 503
+          ? 'Nie możemy teraz wyświetlić oferty. Spróbuj ponownie albo skontaktuj się z nami.'
+          : 'Nie udało się wczytać produktów. Spróbuj ponownie albo skontaktuj się z nami.';
       catalogStatus.hidden = false;
       if (catalogContactLink) catalogContactLink.hidden = false;
+      if (retryCatalogButton) retryCatalogButton.hidden = catalogNotConfigured;
       state.hasMore = false;
       state.cursor = null;
       return;
@@ -238,6 +242,7 @@ async function loadProducts({ append = false } = {}) {
     catalogStatus.querySelector('span').textContent = 'Nie udało się połączyć ze sklepem. Spróbuj ponownie albo skontaktuj się z nami.';
     catalogStatus.hidden = false;
     if (catalogContactLink) catalogContactLink.hidden = false;
+    if (retryCatalogButton) retryCatalogButton.hidden = false;
   } finally {
     if (requestId === catalogRequestId) {
       state.loading = false;

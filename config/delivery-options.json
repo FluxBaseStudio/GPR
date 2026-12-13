@@ -63,7 +63,7 @@
       "label": "InPost · punkt odbioru",
       "kind": "pickup",
       "countries": ["BE", "FR", "ES", "NL", "LU", "PT", "IT", "PL"],
-      "flatFeeByCountry": { "default": 5499, "PL": 2049 },
+      "flatFeeByCountry": { "default": 5499, "PL": 1299 },
       "estimatedDelivery": "Polska: 1–2 dni robocze; zagranica zależnie od kraju"
     },
     {

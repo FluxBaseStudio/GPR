@@ -41,6 +41,8 @@ const API_BASE = process.env.NODE_ENV === 'test'
   : 'https://api.stripe.com/v1';
 const DEPARTMENTS = new Set(['men', 'women', 'kids', 'all']);
 const CATEGORIES = new Set(['pants', 'blouses', 'hoodies', 'sweaters', 'accessories']);
+const SIZE_SELECTION_CATEGORIES = new Set(['pants', 'blouses', 'hoodies', 'sweaters']);
+const STORE_CLOTHING_SIZES = new Set(['S', 'M', 'L', 'XL', '2XL', '3XL']);
 const SIZE_GUIDE_DEPARTMENTS = ['men', 'women', 'kids'];
 const SIZE_GUIDE_CATEGORIES = ['pants', 'blouses', 'hoodies'];
 // Monaco is outside the EU but is treated as French territory for EU customs rules.
@@ -626,7 +628,9 @@ function checkoutReadiness() {
   const livePaymentsSiteReady = !stripeUsesLiveKey || Boolean(
     siteUrl?.protocol === 'https:' && !['localhost', '127.0.0.1', '::1'].includes(siteUrl.hostname),
   );
-  const deliveryReady = validDeliveryConfig && deliveryRatesConfirmed && pickupSelectionReady;
+  // Courier delivery can be used without pickup-point APIs. Each pickup method is
+  // validated separately at selection and again when creating the Stripe session.
+  const deliveryReady = validDeliveryConfig && deliveryRatesConfirmed;
   const transactionalEmailReady = smtpReady(storeInfo);
   const paidInvoiceEmailReady = process.env.STRIPE_PAID_INVOICE_EMAILS_CONFIRMED === 'true';
   const checkoutReady = databaseReady && checkoutExplicitlyEnabled && catalogReady && webhookReady && deliveryReady && siteUrlIsSecure && livePaymentsSiteReady && storeLegalInfoReady && validContactEmail && transactionalEmailReady && taxConfigurationReady && customsExportReady && dataHandlingReady && adminSecurityReady && backupConfigurationReady;
@@ -1572,6 +1576,13 @@ function createSupportRequest(body) {
 async function submitSupportRequest(req, res) {
   enforceRateLimit(req, { maxRequests: 5, windowMs: 15 * 60_000 });
   assertSameOrigin(req);
+  if (!checkoutReadiness().legalInfoReady) {
+    throw new HttpError(
+      503,
+      'Formularz zwrotów i reklamacji będzie dostępny po zatwierdzeniu informacji o sklepie i prywatności.',
+      'support_form_not_configured',
+    );
+  }
   const body = await readJson(req, IS_VERCEL ? 4 * 1024 * 1024 : 18 * 1024 * 1024);
   if (typeof body?.website === 'string' && body.website.trim()) {
     sendJson(res, 202, { accepted: true });
@@ -1838,9 +1849,9 @@ function isStorePrice(price) {
 }
 
 function priceVariantLabel(price) {
-  const raw = price?.metadata?.option || price?.metadata?.size || '';
+  const raw = price?.metadata?.option || price?.metadata?.size || price?.nickname || '';
   if (typeof raw !== 'string' || /[\u0000-\u001f\u007f]/.test(raw)) return '';
-  return raw.trim().slice(0, 60);
+  return raw.trim().replace(/^size:/i, '').slice(0, 60);
 }
 
 async function checkoutShippingSummary(session) {
@@ -1977,10 +1988,15 @@ async function createCheckout(req, res) {
   }
   let pickupPoint = null;
   if (deliveryOption.kind === 'pickup') {
-    if (!checkoutReadiness().pickupSelectionReady) {
-      throw new HttpError(503, 'Płatności z wyborem punktu będą dostępne po uruchomieniu i zweryfikowaniu integracji przewoźników.', 'pickup_point_not_ready');
-    }
+    const readiness = checkoutReadiness();
     const expectedProvider = deliveryOption.id === 'inpost-pickup' ? 'inpost' : 'dpd';
+    const providerReady = expectedProvider === 'inpost' ? readiness.inpostPickupReady : readiness.dpdPickupReady;
+    if (!providerReady) {
+      const message = expectedProvider === 'inpost'
+        ? 'Punkty InPost będą dostępne po skonfigurowaniu mapy i serwerowego dostępu do API InPost.'
+        : 'Punkty DPD Pickup będą dostępne po skonfigurowaniu dostępu do MyPUDO.';
+      throw new HttpError(503, message, 'pickup_point_not_ready');
+    }
     if (expectedProvider === 'inpost' && !process.env.INPOST_GEOWIDGET_TOKEN) {
       throw new HttpError(503, 'Mapa InPost wymaga klucza przypisanego do domeny sklepu.', 'inpost_widget_not_ready');
     }
@@ -2017,6 +2033,9 @@ async function createCheckout(req, res) {
       throw new HttpError(400, 'Produkt lub cena nie są dostępne w sklepie.', 'product_unavailable');
     }
     const canonicalVariant = priceVariantLabel(price);
+    if (SIZE_SELECTION_CATEGORIES.has(product.metadata?.category) && !STORE_CLOTHING_SIZES.has(canonicalVariant.toUpperCase())) {
+      throw new HttpError(400, 'Dla tego produktu nie ma jeszcze wybranego, dostępnego rozmiaru.', 'product_size_unavailable');
+    }
     if ((item.productId && item.productId !== product.id) || item.variant !== canonicalVariant) {
       throw new HttpError(400, 'Wariant produktu zmienił się. Otwórz produkt i wybierz go ponownie.', 'product_variant_changed');
     }

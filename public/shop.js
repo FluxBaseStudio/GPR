@@ -6,6 +6,7 @@ const grid = document.getElementById('catalogGrid');
 const catalogLoading = document.getElementById('catalogLoading');
 const catalogStatus = document.getElementById('catalogStatus');
 const retryCatalogButton = document.getElementById('retryCatalog');
+const catalogContactLink = document.getElementById('catalogContact');
 const productCount = document.getElementById('productCount');
 const loadMoreButton = document.getElementById('loadMore');
 const searchForm = document.getElementById('productSearchForm');
@@ -129,7 +130,6 @@ function createProductCard(product) {
   const detailsLink = makeElement('a', 'product-open-link', 'Zobacz szczegóły');
   detailsLink.href = detailsUrl.href;
   detailsLink.setAttribute('aria-label', `Zobacz opis, zdjęcia i warianty: ${product.name}`);
-  detailsLink.append(makeElement('span', '', '↗'));
   info.append(detailsLink);
 
   card.append(media, info);
@@ -161,6 +161,7 @@ async function loadProducts({ append = false } = {}) {
       ? 'Płatność nie została dokończona. Wybrane produkty nadal są w Twojej torbie.'
       : '';
     catalogStatus.hidden = !checkoutCancelled;
+    if (catalogContactLink) catalogContactLink.hidden = true;
     searchEmpty.hidden = true;
     catalogEmpty.hidden = true;
   }
@@ -187,9 +188,10 @@ async function loadProducts({ append = false } = {}) {
       productCount.textContent = '';
       catalogEmpty.hidden = true;
       catalogStatus.querySelector('span').textContent = response.status === 503
-        ? 'Oferta jest chwilowo niedostępna.'
-        : 'Nie udało się wczytać produktów.';
+        ? 'Oferta jest chwilowo niedostępna. Wróć później albo skontaktuj się z nami.'
+        : 'Nie udało się wczytać produktów. Spróbuj ponownie albo skontaktuj się z nami.';
       catalogStatus.hidden = false;
+      if (catalogContactLink) catalogContactLink.hidden = false;
       state.hasMore = false;
       state.cursor = null;
       return;
@@ -233,15 +235,16 @@ async function loadProducts({ append = false } = {}) {
     searchEmpty.hidden = true;
     catalogEmpty.hidden = true;
     productCount.textContent = '';
-    catalogStatus.querySelector('span').textContent = 'Nie udało się połączyć ze sklepem.';
+    catalogStatus.querySelector('span').textContent = 'Nie udało się połączyć ze sklepem. Spróbuj ponownie albo skontaktuj się z nami.';
     catalogStatus.hidden = false;
+    if (catalogContactLink) catalogContactLink.hidden = false;
   } finally {
     if (requestId === catalogRequestId) {
       state.loading = false;
       if (catalogLoading) catalogLoading.hidden = true;
       loadMoreButton.hidden = !state.hasMore;
       loadMoreButton.disabled = false;
-      loadMoreButton.textContent = 'Pokaż więcej produktów ↓';
+      loadMoreButton.textContent = 'Pokaż więcej produktów';
     }
   }
 }
@@ -363,12 +366,6 @@ async function initializeShopHero() {
     cta.href = slide.buttonHref || '#catalog';
     cta.replaceChildren();
     cta.append(document.createTextNode(slide.buttonText || ''));
-    if (slide.buttonText) {
-      const arrow = document.createElement('span');
-      arrow.setAttribute('aria-hidden', 'true');
-      arrow.textContent = '↘';
-      cta.append(' ', arrow);
-    }
     image.alt = slide.imageAlt || slide.title || '';
     image.src = slide.image;
     caption.textContent = slide.caption || '';

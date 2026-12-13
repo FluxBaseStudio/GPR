@@ -73,7 +73,7 @@ function showPending(message, canRetry = false) {
 async function checkStatus(manual = false) {
   if (!sessionId) {
     successTitle.textContent = 'Nie znaleziono zamówienia.';
-    successMessage.textContent = 'Wróć do sklepu, aby sprawdzić swoją torbę.';
+    successMessage.textContent = 'Wróć do sklepu, aby sprawdzić swój koszyk.';
     retryButton.hidden = true;
     return;
   }
@@ -105,7 +105,7 @@ async function checkStatus(manual = false) {
 
     if (payload.status === 'expired') {
       successTitle.textContent = 'Sesja płatności wygasła.';
-      successMessage.textContent = 'Zamówienie nie zostało opłacone. Produkty pozostają w Twojej torbie.';
+      successMessage.textContent = 'Zamówienie nie zostało opłacone. Produkty pozostają w Twoim koszyku.';
       retryButton.hidden = true;
       document.getElementById('successShopLink').href = '/sklep?department=all&cart=open';
       return;
@@ -116,7 +116,7 @@ async function checkStatus(manual = false) {
       showPending('Czekamy na potwierdzenie płatności. Sprawdzę jej status ponownie za chwilę.');
       window.setTimeout(() => checkStatus(false), 1800);
     } else {
-      showPending('Płatność może być jeszcze przetwarzana. Torba została zachowana, a status możesz sprawdzić ponownie.', true);
+      showPending('Płatność może być jeszcze przetwarzana. Koszyk został zachowany, a status możesz sprawdzić ponownie.', true);
     }
   } catch {
     automaticChecks += 1;
@@ -125,7 +125,7 @@ async function checkStatus(manual = false) {
       window.setTimeout(() => checkStatus(false), 1800);
     } else {
       successTitle.textContent = 'Nie udało się sprawdzić płatności.';
-      successMessage.textContent = 'Twoja torba została zachowana. Spróbuj ponownie za chwilę.';
+      successMessage.textContent = 'Twój koszyk został zachowany. Spróbuj ponownie za chwilę.';
       retryButton.hidden = false;
     }
   } finally {

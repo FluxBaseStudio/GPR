@@ -2,6 +2,7 @@ const productDetail = document.getElementById('productDetail');
 const productLoadState = document.getElementById('productLoadState');
 const productStateTitle = document.getElementById('productStateTitle');
 const productStateMessage = document.getElementById('productStateMessage');
+const productLoadContact = document.getElementById('productLoadContact');
 const productRetryButton = document.getElementById('productRetry');
 const productMainImage = document.getElementById('productMainImage');
 const productThumbnails = document.getElementById('productThumbnails');
@@ -36,7 +37,11 @@ const detailLabels = {
   size_guide: 'Informacja o rozmiarze',
   origin: 'Pochodzenie',
 };
-const standardSizeOrder = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'];
+const standardSizeOrder = ['S', 'M', 'L', 'XL', '2XL', '3XL'];
+const sizeSelectionCategories = new Set(['pants', 'blouses', 'hoodies', 'sweaters']);
+const selectableClothingSizes = new Set(['S', 'M', 'L', 'XL', '2XL', '3XL']);
+let requiresSizeSelection = false;
+let purchaseAvailability = 'checking';
 
 function productPath(product) {
   const slug = String(product?.name || 'produkt').toLocaleLowerCase('pl-PL')
@@ -140,13 +145,28 @@ function removeGalleryImage(url) {
 }
 
 function renderSelectedVariant() {
+  if (!selectedVariant && requiresSizeSelection && variants.length) {
+    const amounts = variants.map((variant) => variant.amount).filter(Number.isInteger);
+    const currencies = new Set(variants.map((variant) => variant.currency));
+    const priceText = amounts.length && currencies.size === 1
+      ? [...new Set(amounts)].sort((first, second) => first - second).map((amount) => formatPrice(amount, variants[0].currency)).join('–')
+      : 'Wybierz rozmiar';
+    document.getElementById('productPrice').textContent = priceText;
+    productAddButton.disabled = true;
+    productAddButton.textContent = 'Wybierz rozmiar';
+    return;
+  }
   if (!product || !selectedVariant) {
     productAddButton.disabled = true;
-    document.getElementById('productPrice').textContent = 'Cena niedostępna';
+    document.getElementById('productPrice').textContent = requiresSizeSelection ? 'Rozmiary w przygotowaniu' : 'Cena niedostępna';
+    productAddButton.textContent = requiresSizeSelection ? 'Rozmiary niedostępne' : 'Produkt niedostępny';
     return;
   }
   document.getElementById('productPrice').textContent = formatPrice(selectedVariant.amount, selectedVariant.currency);
-  productAddButton.disabled = false;
+  productAddButton.disabled = purchaseAvailability !== 'ready';
+  productAddButton.textContent = purchaseAvailability === 'ready'
+    ? 'Dodaj do koszyka'
+    : purchaseAvailability === 'checking' ? 'Sprawdzam dostępność…' : 'Zakupy chwilowo wstrzymane';
 }
 
 function renderVariantPicker() {
@@ -155,16 +175,32 @@ function renderVariantPicker() {
     Number.isInteger(variant.amount) && typeof variant.currency === 'string',
   );
   const sizeRank = new Map(standardSizeOrder.map((size, index) => [size, index]));
+  requiresSizeSelection = sizeSelectionCategories.has(product.category);
+  if (requiresSizeSelection) {
+    variants = variants.filter((variant) => selectableClothingSizes.has(String(variant.label || '').trim().toUpperCase()));
+  }
   if (variants.length > 1 && variants.every((variant) => sizeRank.has(String(variant.label || '').trim().toUpperCase()))) {
     variants.sort((first, second) => sizeRank.get(first.label.trim().toUpperCase()) - sizeRank.get(second.label.trim().toUpperCase()));
   }
-  selectedVariant = variants.find((variant) => variant.isDefault) || variants[0] || null;
+  selectedVariant = requiresSizeSelection ? null : (variants.find((variant) => variant.isDefault) || variants[0] || null);
   productVariantSelect.replaceChildren();
   const labeledVariants = variants.filter((variant) => typeof variant.label === 'string' && variant.label.trim());
-  const hasChoice = labeledVariants.length > 0;
+  const hasChoice = requiresSizeSelection || labeledVariants.length > 0;
+  const variantHint = document.getElementById('productVariantHint');
+  const variantLabel = productVariantPicker.querySelector('label');
+  productVariantSelect.required = requiresSizeSelection;
+  if (variantLabel) variantLabel.textContent = requiresSizeSelection ? 'Wybierz rozmiar' : 'Wybierz wariant';
 
   if (hasChoice) {
     productVariantPicker.hidden = false;
+    if (requiresSizeSelection && variants.length) {
+      const placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.textContent = 'Wybierz rozmiar';
+      placeholder.selected = true;
+      productVariantSelect.append(placeholder);
+      if (variantHint) variantHint.textContent = 'Wybierz dostępny rozmiar. Cena zaktualizuje się po wyborze.';
+    }
     variants.forEach((variant, index) => {
       const label = variant.label || `Wariant ${index + 1}`;
       const option = document.createElement('option');
@@ -173,8 +209,20 @@ function renderVariantPicker() {
       productVariantSelect.append(option);
     });
     productVariantSelect.value = selectedVariant?.priceId || '';
+    productVariantSelect.disabled = requiresSizeSelection && variants.length === 0;
+    if (requiresSizeSelection && !variants.length) {
+      const unavailable = document.createElement('option');
+      unavailable.value = '';
+      unavailable.textContent = 'Rozmiary są chwilowo niedostępne';
+      unavailable.selected = true;
+      productVariantSelect.append(unavailable);
+      if (variantHint) variantHint.textContent = 'Ten produkt nie ma jeszcze skonfigurowanych rozmiarów. Skontaktuj się z nami, aby sprawdzić dostępność.';
+      productAddStatus.textContent = 'Nie dodamy produktu do koszyka bez wybranego rozmiaru.';
+    }
   } else {
     productVariantPicker.hidden = true;
+    productVariantSelect.disabled = false;
+    if (variantHint) variantHint.textContent = 'Wybierz dostępny rozmiar lub wariant przed dodaniem produktu do koszyka.';
   }
   renderSelectedVariant();
 }
@@ -213,6 +261,7 @@ function renderProduct(payload) {
     descriptionMeta.setAttribute('content', description.slice(0, 160));
   }
   document.getElementById('productTitle').textContent = product.name;
+  productAddStatus.textContent = '';
   document.getElementById('productCategory').textContent = (categoryLabels[product.category] || 'PRODUKT').toUpperCase();
   document.getElementById('productDescription').textContent = product.description || 'Informacje o tym produkcie są chwilowo niedostępne.';
   renderGallery(product.images);
@@ -252,6 +301,7 @@ async function loadProduct() {
   productDetail.hidden = true;
   productLoadState.hidden = false;
   productRetryButton.hidden = true;
+  if (productLoadContact) productLoadContact.hidden = true;
   productStateTitle.textContent = 'Ładuję szczegóły produktu.';
   productStateMessage.textContent = 'Pobieram opis, zdjęcia i dostępne warianty.';
   try {
@@ -264,7 +314,8 @@ async function loadProduct() {
       productStateTitle.textContent = response.status === 404 ? 'Ten produkt nie jest już dostępny.' : 'Nie udało się załadować produktu.';
       productStateMessage.textContent = response.status === 404
         ? 'Sprawdź aktualną ofertę w sklepie.'
-        : 'Katalog jest chwilowo niedostępny. Spróbuj ponownie za chwilę.';
+        : 'Katalog jest chwilowo niedostępny. Spróbuj ponownie później albo skontaktuj się z nami.';
+      if (productLoadContact) productLoadContact.hidden = response.status === 404;
       productRetryButton.hidden = response.status === 404;
       return;
     }
@@ -272,8 +323,39 @@ async function loadProduct() {
   } catch {
     productStateTitle.textContent = 'Nie udało się połączyć ze sklepem.';
     productStateMessage.textContent = 'Sprawdź połączenie i spróbuj ponownie.';
+    if (productLoadContact) productLoadContact.hidden = false;
     productRetryButton.hidden = false;
   }
+}
+
+async function loadPurchaseAvailability() {
+  const note = document.getElementById('productPaymentNote');
+  if (!note) return;
+  const setNote = (message, addContactLink = false) => {
+    note.replaceChildren(document.createTextNode(message));
+    if (addContactLink) {
+      const link = document.createElement('a');
+      link.href = 'mailto:kontakt@rude-gp.pl';
+      link.textContent = 'Napisz do nas.';
+      note.append(document.createTextNode(' '), link);
+    }
+  };
+  try {
+    const response = await fetch('/api/store-info', { headers: { Accept: 'application/json' }, cache: 'no-store' });
+    if (!response.ok) throw new Error('store status unavailable');
+    const payload = await response.json();
+    if (payload.readiness?.checkoutReady) {
+      purchaseAvailability = 'ready';
+      setNote('Płatność jest obsługiwana na bezpiecznej stronie Stripe. Pełny koszt dostawy zobaczysz przed zapłatą.');
+    } else {
+      purchaseAvailability = 'unavailable';
+      setNote('Zakupy online są chwilowo wstrzymane. Płatność nie zostanie rozpoczęta. W sprawie produktu napisz do nas.', true);
+    }
+  } catch {
+    purchaseAvailability = 'unavailable';
+    setNote('Nie możemy teraz potwierdzić dostępności zakupów online. Spróbuj później lub napisz do nas.', true);
+  }
+  renderSelectedVariant();
 }
 
 productVariantSelect.addEventListener('change', () => {
@@ -294,7 +376,7 @@ productAddButton.addEventListener('click', () => {
     amount: selectedVariant.amount,
     currency: selectedVariant.currency,
   });
-  if (added) productAddStatus.textContent = 'Produkt dodano do torby.';
+  if (added) productAddStatus.textContent = 'Produkt dodano do koszyka.';
 });
 
 document.getElementById('galleryPrevious').addEventListener('click', () => selectImage(activeImageIndex - 1));
@@ -312,3 +394,4 @@ document.getElementById('copyProductLink').addEventListener('click', async (even
 
 setReturnLink();
 loadProduct();
+loadPurchaseAvailability();

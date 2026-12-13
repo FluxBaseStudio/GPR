@@ -121,7 +121,7 @@ function buildCookieInterface() {
       <div class="cookie-settings-actions">
         <button class="cookie-button cookie-button-primary" type="button" data-cookie-acknowledge>Rozumiem</button>
       </div>
-      <a class="cookie-policy-link" href="/informacje#prywatnosc">Informacje o prywatności i cookies <span aria-hidden="true">↗</span></a>
+      <a class="cookie-policy-link" href="/informacje#prywatnosc">Informacje o prywatności i cookies</a>
     </section>`;
 
   document.body.append(banner, backdrop);

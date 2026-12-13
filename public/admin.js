@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 12618)
+Total output lines: 1067
+
 const loginPanel = document.getElementById('adminLogin');
 const setupPanel = document.getElementById('adminSetup');
 const dashboard = document.getElementById('adminDashboard');
@@ -55,6 +58,12 @@ const fulfillmentLabels = {
   shipped: 'Wysłane',
   delivered: 'Dostarczone',
   cancelled: 'Anulowane',
+};
+const trackingPages = {
+  'dhl-ecommerce': 'https://www.dhl.com/pl-pl/home/tracking.html',
+  'dpd-courier': 'https://tracktrace.dpd.com.pl/',
+  'dpd-pickup': 'https://tracktrace.dpd.com.pl/',
+  'inpost-pickup': 'https://inpost.pl/sledzenie-przesylek',
 };
 const paymentLabels = {
   paid: 'Opłacone',
@@ -415,217 +424,7 @@ function createHomepageSlideCard(slide, index) {
 }
 
 function renderHomepageSlides() {
-  homepageSlidesContainer.replaceChildren(...homepageSlides.map(createHomepageSlideCard));
-  addHomepageSlideButton.disabled = homepageSlides.length >= 8 || homepageSaving;
-  saveHomepageButton.disabled = homepageSaving;
-}
-
-function moveHomepageSlide(from, to) {
-  if (to < 0 || to >= homepageSlides.length) return;
-  const [slide] = homepageSlides.splice(from, 1);
-  homepageSlides.splice(to, 0, slide);
-  renderHomepageSlides();
-  homepageStatus.textContent = 'Zmieniono kolejność. Zapisz, aby zastosować ją w sklepie.';
-}
-
-function removeHomepageSlide(slideId) {
-  if (homepageSlides.length <= 1) return;
-  homepageSlides = homepageSlides.filter((slide) => slide.id !== slideId);
-  pendingHomepageImages.delete(slideId);
-  clearHomepagePreview(slideId);
-  renderHomepageSlides();
-  homepageStatus.textContent = 'Usunięto slajd. Zapisz, aby zastosować zmiany w sklepie.';
-}
-
-async function loadHomepageEditor() {
-  if (homepageLoaded || homepageLoading) return;
-  homepageLoading = true;
-  homepageStatus.textContent = 'Wczytuję slajdy…';
-  try {
-    const response = await fetch('/api/admin/homepage', { headers: { Accept: 'application/json' }, cache: 'no-store' });
-    const payload = await response.json().catch(() => ({}));
-    if (response.status === 401) {
-      setPanel({ login: true });
-      return;
-    }
-    if (!response.ok) throw new Error(payload.message || 'Nie udało się wczytać slajdów.');
-    homepageSlides = Array.isArray(payload.homepage?.slides) ? payload.homepage.slides : [];
-    document.getElementById('homepageInterval').value = String(payload.homepage?.intervalMs || 6500);
-    homepageLoaded = true;
-    renderHomepageSlides();
-    homepageStatus.textContent = 'Możesz edytować slajdy.';
-  } catch (error) {
-    homepageStatus.textContent = error.message || 'Nie udało się wczytać slajdów.';
-  } finally {
-    homepageLoading = false;
-  }
-}
-
-function readHomepageImage(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('Nie udało się odczytać wybranego zdjęcia.'));
-    reader.readAsDataURL(file);
-  });
-}
-
-async function uploadHomepageImage(file) {
-  const response = await fetch('/api/admin/homepage/images', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ imageData: await readHomepageImage(file) }),
-  });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.message || 'Nie udało się wgrać zdjęcia.');
-  return payload.image;
-}
-
-async function saveHomepage() {
-  if (homepageSaving) return;
-  homepageSaving = true;
-  homepageStatus.textContent = 'Zapisuję slajdy…';
-  renderHomepageSlides();
-  try {
-    for (const slide of homepageSlides) {
-      const file = pendingHomepageImages.get(slide.id);
-      if (file) {
-        slide.image = await uploadHomepageImage(file);
-        pendingHomepageImages.delete(slide.id);
-        clearHomepagePreview(slide.id);
-      }
-      if (!slide.title.trim() || !slide.image.trim()) {
-        throw new Error('Każdy slajd musi mieć nagłówek i zdjęcie.');
-      }
-    }
-    const response = await fetch('/api/admin/homepage', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({
-        intervalMs: Number(document.getElementById('homepageInterval').value),
-        slides: homepageSlides,
-      }),
-    });
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(payload.message || 'Nie udało się zapisać slajdów.');
-    homepageSlides = payload.homepage.slides;
-    homepageStatus.textContent = 'Zapisano. Nowe slajdy są już widoczne w sklepie.';
-    renderHomepageSlides();
-  } catch (error) {
-    homepageStatus.textContent = error.message || 'Nie udało się zapisać slajdów.';
-  } finally {
-    homepageSaving = false;
-    renderHomepageSlides();
-  }
-}
-
-function formatMoney(amount, currency = 'pln') {
-  if (!Number.isInteger(amount)) return 'Kwota niedostępna';
-  try {
-    const code = currency.toUpperCase();
-    const fractionDigits = new Intl.NumberFormat('pl-PL', { style: 'currency', currency: code }).resolvedOptions().maximumFractionDigits;
-    return new Intl.NumberFormat('pl-PL', { style: 'currency', currency: code }).format(amount / (10 ** fractionDigits));
-  } catch {
-    return `${(amount / 100).toFixed(2)} ${currency.toUpperCase()}`;
-  }
-}
-
-function formatDate(dateString) {
-  const date = new Date(dateString);
-  if (!Number.isFinite(date.getTime())) return 'Data niedostępna';
-  return new Intl.DateTimeFormat('pl-PL', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
-}
-
-function isPaid(order) {
-  return ['paid', 'no_payment_required'].includes(order.paymentStatus);
-}
-
-function renderStats() {
-  const count = (status) => orders.filter((order) => order.fulfillmentStatus === status).length;
-  document.getElementById('statNew').textContent = String(count('new'));
-  document.getElementById('statProcessing').textContent = String(count('processing') + count('packed'));
-  document.getElementById('statShipped').textContent = String(count('shipped') + count('delivered'));
-  document.getElementById('statWaiting').textContent = String(orders.filter((order) => !isPaid(order)).length);
-}
-
-function makeAddress(order) {
-  const address = order.shippingAddress || {};
-  const lines = [
-    address.line1,
-    address.line2,
-    [address.postalCode, address.city].filter(Boolean).join(' '),
-    address.state,
-    address.country,
-  ].filter(Boolean);
-  return lines.length ? lines.join(', ') : 'Brak adresu dostawy w sesji Stripe';
-}
-
-function createOrderCard(order) {
-  const card = makeElement('article', 'admin-order-card');
-  const paid = isPaid(order);
-  const header = makeElement('div', 'admin-order-head');
-  const identity = makeElement('div', 'admin-order-identity');
-  identity.append(makeElement('p', 'admin-order-kicker', `ZAMÓWIENIE · ${formatDate(order.createdAt)}`));
-  identity.append(makeElement('h3', '', order.id));
-  const badges = makeElement('div', 'admin-order-badges');
-  badges.append(makeElement('span', `admin-badge ${paid ? 'is-paid' : 'is-pending'}`, paymentLabels[order.paymentStatus] || order.paymentStatus || 'Status płatności nieznany'));
-  badges.append(makeElement('span', `admin-badge admin-fulfillment-badge is-${order.fulfillmentStatus || 'waiting'}`, fulfillmentLabels[order.fulfillmentStatus] || 'Nowe'));
-  header.append(identity, badges);
-
-  const details = makeElement('div', 'admin-order-details');
-  const customerBlock = makeElement('section', 'admin-order-block');
-  customerBlock.append(makeElement('p', 'admin-block-label', 'KLIENT'));
-  customerBlock.append(makeElement('strong', '', order.customer?.name || 'Brak nazwiska'));
-  const email = makeElement('a', 'admin-customer-email', order.customer?.email || 'Brak adresu e-mail');
-  if (order.customer?.email) email.href = `mailto:${order.customer.email}`;
-  else email.removeAttribute('href');
-  customerBlock.append(email);
-  if (order.customer?.phone) customerBlock.append(makeElement('span', 'admin-customer-phone', order.customer.phone));
-  const lastEmail = Array.isArray(order.emailNotifications) ? order.emailNotifications[0] : null;
-  if (lastEmail) {
-    const emailLabels = { sent: 'Wysłano', pending: 'Oczekuje na wysyłkę', retry: 'Ponowimy wysyłkę', failed: 'Nie udało się wysłać' };
-    const emailNotice = makeElement('small', `admin-email-notice is-${lastEmail.status || 'pending'}`, `E-mail: ${emailLabels[lastEmail.status] || 'oczekuje'}`);
-    if (lastEmail.sentAt) emailNotice.title = `Wysłano ${formatDate(lastEmail.sentAt)}`;
-    if (lastEmail.lastError) emailNotice.title = lastEmail.lastError;
-    customerBlock.append(emailNotice);
-  }
-  customerBlock.append(makeElement('p', 'admin-address', makeAddress(order)));
-  if (order.policyAcceptance?.acceptedAt) {
-    const acceptanceVersion = order.policyAcceptance.version ? ` · wersja ${order.policyAcceptance.version}` : '';
-    customerBlock.append(makeElement('small', 'admin-policy-acceptance', `Regulamin i informacje o zakupie: zaakceptowane ${formatDate(order.policyAcceptance.acceptedAt)}${acceptanceVersion}`));
-  } else {
-    customerBlock.append(makeElement('small', 'admin-policy-acceptance is-missing', 'Brak zapisu akceptacji dokumentów dla tego zamówienia.'));
-  }
-  if (order.invoice?.requested) {
-    const invoiceDetails = [
-      order.invoice.businessName ? `Firma: ${order.invoice.businessName}` : '',
-      ...(Array.isArray(order.invoice.taxIds) ? order.invoice.taxIds.map((taxId) => `${taxId.type}: ${taxId.value}`) : []),
-      order.invoice.id ? `Numer Stripe: ${order.invoice.id}` : (paid ? 'Faktura oczekuje na potwierdzenie Stripe' : 'Faktura zostanie utworzona po płatności'),
-    ].filter(Boolean).join(' · ');
-    customerBlock.append(makeElement('small', 'admin-invoice-details', `Faktura z płatnością od razu${invoiceDetails ? ` · ${invoiceDetails}` : ''}`));
-    const billingAddress = makeAddress({ shippingAddress: order.billingAddress });
-    if (billingAddress !== 'Brak adresu dostawy w sesji Stripe') {
-      customerBlock.append(makeElement('small', 'admin-invoice-details', `Adres do faktury: ${billingAddress}`));
-    }
-  }
-
-  const itemBlock = makeElement('section', 'admin-order-block admin-order-items-block');
-  itemBlock.append(makeElement('p', 'admin-block-label', 'POZYCJE'));
-  const itemList = makeElement('ul', 'admin-item-list');
-  (Array.isArray(order.items) ? order.items : []).forEach((item) => {
-    const row = makeElement('li', 'admin-item-row');
-    const description = makeElement('span', 'admin-item-name');
-    description.append(makeElement('strong', '', item.name || 'Produkt'));
-    if (item.variant) description.append(makeElement('small', 'admin-item-variant', `Wariant: ${item.variant}`));
-    const qty = makeElement('span', 'admin-item-quantity', `× ${item.quantity || 1}`);
-    const price = makeElement('span', 'admin-item-price', formatMoney(item.amountTotal, item.currency || order.currency));
-    row.append(description, qty, price);
-    itemList.append(row);
-  });
-  if (!itemList.children.length) itemList.append(makeElement('li', 'admin-item-row', 'Brak szczegółów pozycji'));
-  itemBlock.append(itemList);
-
-  const totalBlock = makeElement('section', 'admin-order-total-block');
+  homepageSlid…2618 tokens truncated…section', 'admin-order-total-block');
   if (Number.isInteger(order.shipping?.amountTotal) && order.shipping.amountTotal > 0) {
     const shippingRow = makeElement('div', 'admin-order-shipping-line');
     shippingRow.append(makeElement('span', '', order.delivery?.methodName || order.shipping.name || 'Dostawa'));
@@ -635,6 +434,20 @@ function createOrderCard(order) {
   if (order.delivery?.pickupPoint) {
     const pickup = order.delivery.pickupPoint;
     totalBlock.append(makeElement('small', 'admin-order-pickup-point', `Punkt odbioru: ${[pickup.id, pickup.name, pickup.address].filter(Boolean).join(' · ')}`));
+  }
+  if (order.trackingNumber) {
+    const tracking = makeElement('div', 'admin-order-tracking');
+    tracking.append(makeElement('small', '', 'Numer przesyłki'));
+    tracking.append(makeElement('strong', '', order.trackingNumber));
+    const trackingPage = trackingPages[order.delivery?.methodId];
+    if (trackingPage) {
+      const trackingLink = makeElement('a', '', 'Otwórz śledzenie');
+      trackingLink.href = trackingPage;
+      trackingLink.target = '_blank';
+      trackingLink.rel = 'noopener noreferrer';
+      tracking.append(trackingLink);
+    }
+    totalBlock.append(tracking);
   }
   const totalRow = makeElement('div', 'admin-order-total-row');
   totalRow.append(makeElement('span', '', 'Razem'));
@@ -662,18 +475,29 @@ function createOrderCard(order) {
   statusSelect.value = order.fulfillmentStatus === 'waiting' ? 'waiting' : (order.fulfillmentStatus || 'new');
   statusSelect.disabled = !paid;
   statusLabel.append(statusSelect);
+  const trackingLabel = makeElement('label', 'admin-tracking-field', 'Numer przesyłki');
+  const trackingInput = document.createElement('input');
+  trackingInput.type = 'text';
+  trackingInput.maxLength = 80;
+  trackingInput.autocomplete = 'off';
+  trackingInput.spellcheck = false;
+  trackingInput.placeholder = 'Wpisz numer z etykiety';
+  trackingInput.value = typeof order.trackingNumber === 'string' ? order.trackingNumber : '';
+  trackingInput.setAttribute('aria-label', `Numer przesyłki zamówienia ${order.id}`);
+  trackingInput.disabled = !paid;
+  trackingLabel.append(trackingInput);
   const cancellationNote = makeElement('p', 'admin-cancel-note', 'Status „Anulowane” nie zwraca płatności. Zwrot trzeba obsłużyć oddzielnie w Stripe.');
   cancellationNote.hidden = statusSelect.value !== 'cancelled';
   statusSelect.addEventListener('change', () => {
     cancellationNote.hidden = statusSelect.value !== 'cancelled';
   });
-  const saveButton = makeElement('button', 'admin-save-status', 'Zapisz status');
+  const saveButton = makeElement('button', 'admin-save-status', 'Zapisz zmiany');
   saveButton.type = 'submit';
   saveButton.disabled = !paid;
-  controls.append(statusLabel, cancellationNote, saveButton);
+  controls.append(statusLabel, trackingLabel, cancellationNote, saveButton);
   controls.addEventListener('submit', (event) => {
     event.preventDefault();
-    saveOrderStatus(order.id, statusSelect.value, saveButton);
+    saveOrderStatus(order.id, statusSelect.value, trackingInput.value, saveButton);
   });
 
   const history = Array.isArray(order.fulfillmentHistory) ? order.fulfillmentHistory : [];
@@ -741,23 +565,25 @@ async function loadOrders({ silent = false } = {}) {
   }
 }
 
-async function saveOrderStatus(orderId, status, button) {
+async function saveOrderStatus(orderId, status, trackingNumber, button) {
   button.disabled = true;
   try {
     const response = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({ status, trackingNumber }),
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.message || 'Nie udało się zapisać statusu.');
     orders = orders.map((order) => order.id === orderId ? {
       ...payload.order,
-      emailNotifications: payload.emailQueued ? [{ kind: 'status_changed', status: 'pending' }] : order.emailNotifications,
+      emailNotifications: payload.emailQueued ? [{ kind: payload.emailKind || 'status_changed', status: 'pending' }] : order.emailNotifications,
     } : order);
     applyOrderFilters();
     adminNotice.textContent = payload.emailQueued
-      ? 'Zapisano etap. E-mail do klienta czeka na wysyłkę.'
+      ? payload.emailKind === 'tracking_updated'
+        ? 'Zapisano numer przesyłki. E-mail do klienta czeka na wysyłkę.'
+        : 'Zapisano etap. E-mail do klienta czeka na wysyłkę.'
       : 'Zapisano status zamówienia.';
     adminNotice.hidden = false;
   } catch (error) {

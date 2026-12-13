@@ -6,6 +6,12 @@ const fulfillmentLabels = {
   delivered: 'Zamówienie dostarczone',
   cancelled: 'Zamówienie anulowane',
 };
+const trackingPages = {
+  'dhl-ecommerce': 'https://www.dhl.com/pl-pl/home/tracking.html',
+  'dpd-courier': 'https://tracktrace.dpd.com.pl/',
+  'dpd-pickup': 'https://tracktrace.dpd.com.pl/',
+  'inpost-pickup': 'https://inpost.pl/sledzenie-przesylek',
+};
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (character) => ({
@@ -57,15 +63,28 @@ export function renderOrderEmail(kind, order, storeInfo = {}, siteUrl = '') {
   const customerName = String(order.customer?.name || '');
   const label = fulfillmentLabels[order.fulfillmentStatus] || 'Aktualizacja zamówienia';
   const isConfirmation = kind === 'order_received';
-  const title = isConfirmation ? 'Dziękujemy za zamówienie.' : label;
+  const isTrackingUpdate = kind === 'tracking_updated';
+  const title = isConfirmation
+    ? 'Dziękujemy za zamówienie.'
+    : isTrackingUpdate ? 'Numer przesyłki jest gotowy.' : label;
   const intro = isConfirmation
     ? 'Płatność została potwierdzona. Przygotowujemy zamówienie do realizacji.'
-    : order.fulfillmentStatus === 'cancelled'
+    : isTrackingUpdate
+      ? 'Dodaliśmy numer śledzenia do Twojego wysłanego zamówienia.'
+      : order.fulfillmentStatus === 'cancelled'
       ? 'Zamówienie oznaczono jako anulowane. Ta wiadomość nie potwierdza zwrotu płatności. W sprawie zwrotu skorzystaj z formularza zwrotów i reklamacji.'
       : `Status Twojego zamówienia został zmieniony na: ${label}.`;
   const greeting = customerName ? `Cześć ${customerName},` : 'Dzień dobry,';
   const shipping = order.shipping || {};
   const delivery = order.delivery || {};
+  const trackingNumber = typeof order.trackingNumber === 'string' ? order.trackingNumber.trim() : '';
+  const trackingPage = trackingPages[delivery.methodId] || '';
+  const trackingText = trackingNumber
+    ? [`Numer przesyłki: ${trackingNumber}`, trackingPage ? `Śledź przesyłkę: ${trackingPage}` : ''].filter(Boolean)
+    : [];
+  const trackingHtml = trackingNumber
+    ? `<div style="margin-top:16px;padding:17px 18px;border:1px solid #e8e5de;background:#fff;"><p style="margin:0 0 7px;color:#8b766a;font-size:10px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;">Numer przesyłki</p><p style="margin:0;color:#24231f;font-size:15px;font-weight:700;letter-spacing:.3px;overflow-wrap:anywhere;">${escapeHtml(trackingNumber)}</p>${trackingPage ? `<p style="margin:12px 0 0;font-size:12px;"><a href="${escapeHtml(trackingPage)}" style="color:#a9513b;font-weight:700;">Śledź przesyłkę u przewoźnika</a></p>` : ''}</div>`
+    : '';
   const shippingRow = Number.isInteger(shipping.amountTotal) && shipping.amountTotal > 0
     ? `<tr><td colspan="2" style="padding:13px 0;border-top:1px solid #e8e5de;color:#77736b;font-size:13px;">${escapeHtml(delivery.methodName || shipping.name || 'Dostawa')}</td><td align="right" style="padding:13px 0;border-top:1px solid #e8e5de;color:#24231f;font-size:13px;white-space:nowrap;">${escapeHtml(formatPrice(shipping.amountTotal, shipping.currency || order.currency))}</td></tr>`
     : '';
@@ -85,7 +104,9 @@ export function renderOrderEmail(kind, order, storeInfo = {}, siteUrl = '') {
     supportPhone,
   ].filter(Boolean).join(' · ');
   const supportLink = siteUrl ? `${escapeHtml(siteUrl.replace(/\/$/, ''))}/informacje#zwroty-reklamacje` : '';
-  const subject = isConfirmation ? `Potwierdzenie zamówienia ${order.id || ''}` : `${label} · zamówienie ${order.id || ''}`;
+  const subject = isConfirmation
+    ? `Potwierdzenie zamówienia ${order.id || ''}`
+    : isTrackingUpdate ? `Numer przesyłki · zamówienie ${order.id || ''}` : `${label} · zamówienie ${order.id || ''}`;
   const text = [
     greeting,
     title,
@@ -95,6 +116,7 @@ export function renderOrderEmail(kind, order, storeInfo = {}, siteUrl = '') {
     ...(Array.isArray(order.items) ? order.items.map((item) => `${item.quantity || 1} × ${item.name || 'Produkt'}${item.variant ? ` (${item.variant})` : ''} — ${formatPrice(item.amountTotal, item.currency || order.currency)}`) : []),
     shipping.amountTotal > 0 ? `${delivery.methodName || shipping.name || 'Dostawa'} — ${formatPrice(shipping.amountTotal, shipping.currency || order.currency)}` : '',
     `Razem: ${formatPrice(order.amountTotal, order.currency)}`,
+    ...trackingText,
     ...destinationDetails,
     '',
     supportDetails ? `Kontakt: ${supportDetails.replace(/<[^>]+>/g, '')}` : '',
@@ -113,7 +135,7 @@ export function renderOrderEmail(kind, order, storeInfo = {}, siteUrl = '') {
         <p style="margin:7px 0 0;color:#d1cec5;font-size:9px;font-weight:700;letter-spacing:2px;text-transform:uppercase;">Twoje zamówienie · ${orderId}</p>
       </td></tr>
       <tr><td style="padding:36px 34px 18px;">
-        <p style="margin:0 0 12px;color:#a9513b;font-size:10px;font-weight:700;letter-spacing:1.7px;text-transform:uppercase;">${isConfirmation ? 'Potwierdzenie zakupu' : 'Aktualizacja statusu'}</p>
+        <p style="margin:0 0 12px;color:#a9513b;font-size:10px;font-weight:700;letter-spacing:1.7px;text-transform:uppercase;">${isConfirmation ? 'Potwierdzenie zakupu' : isTrackingUpdate ? 'Informacja o wysyłce' : 'Aktualizacja statusu'}</p>
         <h1 style="margin:0;font-family:Georgia,'Times New Roman',serif;font-size:36px;font-weight:400;line-height:1.12;letter-spacing:-1px;">${escapeHtml(title)}</h1>
         <p style="margin:19px 0 0;color:#68645d;font-size:14px;line-height:1.75;">${escapeHtml(greeting)}<br>${escapeHtml(intro)}</p>
       </td></tr>
@@ -128,6 +150,7 @@ export function renderOrderEmail(kind, order, storeInfo = {}, siteUrl = '') {
           <td align="right" style="padding:17px 0;color:#24231f;font-family:Georgia,serif;font-size:21px;">${escapeHtml(formatPrice(order.amountTotal, order.currency))}</td>
         </tr></table>
         ${destinationHtml}
+        ${trackingHtml}
       </td></tr>
       <tr><td style="padding:28px 34px 32px;">
         <p style="margin:0;color:#77736b;font-size:12px;line-height:1.7;">W razie pytań skontaktuj się z nami${supportDetails ? `: ${supportDetails}` : '.'}</p>

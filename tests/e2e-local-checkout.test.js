@@ -128,6 +128,7 @@ test('support API rejects customer data until legal information is approved', { 
 
   try {
     await cp(path.join(sourceRoot, 'server.js'), path.join(tempRoot, 'server.js'));
+    await cp(path.join(sourceRoot, 'database.js'), path.join(tempRoot, 'database.js'));
     await cp(path.join(sourceRoot, 'mail.js'), path.join(tempRoot, 'mail.js'));
     await cp(path.join(sourceRoot, 'email-templates.js'), path.join(tempRoot, 'email-templates.js'));
     await writeFile(path.join(tempRoot, 'package.json'), JSON.stringify({ type: 'module' }));
@@ -213,6 +214,7 @@ test('isolated checkout, order management, support upload, and transactional ema
 
   try {
     await cp(path.join(sourceRoot, 'server.js'), path.join(tempRoot, 'server.js'));
+    await cp(path.join(sourceRoot, 'database.js'), path.join(tempRoot, 'database.js'));
     await cp(path.join(sourceRoot, 'mail.js'), path.join(tempRoot, 'mail.js'));
     await cp(path.join(sourceRoot, 'email-templates.js'), path.join(tempRoot, 'email-templates.js'));
     await cp(path.join(sourceRoot, 'package.json'), path.join(tempRoot, 'package.json'));
@@ -288,7 +290,7 @@ test('isolated checkout, order management, support upload, and transactional ema
       id: sessionId,
       status: 'complete',
       payment_status: 'paid',
-      amount_total: 24038,
+      amount_total: 23288,
       currency: 'pln',
       created: Math.floor(Date.now() / 1000),
       payment_intent: 'pi_test_e2e1',
@@ -305,7 +307,7 @@ test('isolated checkout, order management, support upload, and transactional ema
         address: { line1: 'Testowa 1', city: 'Łódź', postal_code: '90-001', country: 'PL' },
       },
       shipping_cost: {
-        amount_total: 2049,
+        amount_total: 1299,
         shipping_rate: { id: 'shr_e2e', display_name: 'InPost · punkt odbioru' },
       },
     });
@@ -634,7 +636,7 @@ test('isolated checkout, order management, support upload, and transactional ema
     const seoProductHtml = await seoProductResponse.text();
     assert.match(seoProductHtml, /<title>Spodnie &amp; testowe — Rude Gift Print<\/title>/);
     assert.match(seoProductHtml, /property="og:type" content="product"/);
-    assert.match(seoProductHtml, /rel="canonical" href="http:\/\/127\.0\.0\.1:\d+\/produkt\?id=prod_e2e"/);
+    assert.match(seoProductHtml, /rel="canonical" href="http:\/\/127\.0\.0\.1:\d+\/produkt\/spodnie-testowe-prod_e2e"/);
     assert.match(seoProductHtml, /og:description" content="Produkt testowy &lt;script&gt;alert\(1\)&lt;\/script&gt;/);
     assert.match(seoProductHtml, /cdn\.example\.test\/spodnie-testowe\.jpg/);
     assert.match(seoProductHtml, /type="application\/ld\+json"/);
@@ -733,7 +735,7 @@ test('isolated checkout, order management, support upload, and transactional ema
     assert.equal(checkoutCounter, 1, 'A repeated idempotency key must not create a second Stripe session.');
     assert.ok(capturedCheckoutForm, 'Stripe Checkout received no request.');
     assert.equal(capturedCheckoutForm.get('line_items[0][quantity]'), '11', 'Checkout must accept quantities above the old ten-item limit.');
-    assert.equal(capturedCheckoutForm.get('shipping_options[0][shipping_rate_data][fixed_amount][amount]'), '2049');
+    assert.equal(capturedCheckoutForm.get('shipping_options[0][shipping_rate_data][fixed_amount][amount]'), '1299');
     assert.equal(capturedCheckoutForm.get('phone_number_collection[enabled]'), 'true');
     assert.equal(capturedMetadata.policies_accepted, 'true');
     assert.equal(capturedMetadata.item_0_variant, 'M');
@@ -802,7 +804,7 @@ test('isolated checkout, order management, support upload, and transactional ema
     assert.equal(success.paymentStatus, 'paid');
     assert.equal(success.items[0].quantity, 11);
     assert.equal(success.items[0].variant, 'M');
-    assert.equal(success.shipping.amountTotal, 2049);
+    assert.equal(success.shipping.amountTotal, 1299);
     assert.equal(success.delivery.methodId, 'inpost-pickup');
     assert.equal(success.delivery.pickupPoint.id, 'PL_TEST01');
     const thankYouPage = await fetch(baseUrl + '/dziekujemy?session_id=' + sessionId);
@@ -895,6 +897,7 @@ test('isolated checkout, order management, support upload, and transactional ema
       email: 'buyer@example.test',
       phone: '+48111222333',
       orderNumber: sessionId,
+      productDetails: 'Spodnie testowe, wariant M, 11 szt.',
       message: 'Proszę o rozpoczęcie procedury zwrotu testowego.',
       privacyAcknowledged: true,
       attachments: [{ name: 'zdjecie-test.png', contentType: 'image/png', data: image.toString('base64') }],

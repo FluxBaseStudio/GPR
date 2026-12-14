@@ -165,6 +165,7 @@ const deliverySummaryNames = {
   'dpd-courier': 'DPD kurier',
   'dpd-pickup': 'DPD Pickup',
   'inpost-pickup': 'InPost International',
+  'inpost-courier': 'InPost International · kurier',
 };
 const deliveryCountryCount = Object.keys(deliveryConfig.countries || {}).length;
 const deliveryMethodSummaries = (Array.isArray(deliveryConfig.methods) ? deliveryConfig.methods : [])
@@ -528,7 +529,7 @@ function deliveryOptionsForCountry(country) {
         : method.flatFeeByCountry?.default,
       currency: deliveryConfig.currency || 'pln',
       pointSelectionReady: method.kind !== 'pickup' || (
-        method.id === 'inpost-pickup' ? inpostPointVerificationReady() :
+        method.id === 'inpost-pickup' ? inpostPointVerificationReady() && Boolean(process.env.INPOST_GEOWIDGET_TOKEN) :
           method.id === 'dpd-pickup' ? dpdPickupVerificationReady() : false
       ),
     }))

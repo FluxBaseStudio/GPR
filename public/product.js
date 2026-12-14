@@ -166,7 +166,7 @@ function renderSelectedVariant() {
   productAddButton.disabled = purchaseAvailability !== 'ready';
   productAddButton.textContent = purchaseAvailability === 'ready'
     ? 'Dodaj do koszyka'
-    : purchaseAvailability === 'checking' ? 'Sprawdzam dostępność…' : 'Zakupy chwilowo wstrzymane';
+    : purchaseAvailability === 'checking' ? 'Sprawdzam dostępność…' : 'Zakupy chwilowo niedostępne';
 }
 
 function renderVariantPicker() {
@@ -349,7 +349,7 @@ async function loadPurchaseAvailability() {
       setNote('Płatność jest obsługiwana na bezpiecznej stronie Stripe. Pełny koszt dostawy zobaczysz przed zapłatą.');
     } else {
       purchaseAvailability = 'unavailable';
-      setNote('Zakupy online są chwilowo wstrzymane. Płatność nie zostanie rozpoczęta. W sprawie produktu napisz do nas.', true);
+      setNote('Sprzedaż internetowa jest chwilowo niedostępna. W sprawie tego produktu skontaktuj się z nami.', true);
     }
   } catch {
     purchaseAvailability = 'unavailable';

@@ -8,6 +8,7 @@ async function loadStoreInfo() {
     if (!response.ok) return;
     const payload = await response.json();
     const info = payload.storeInfo || {};
+    const checkoutAvailabilityNotice = document.getElementById('checkoutAvailabilityNotice');
     const isPlaceholder = (value) => typeof value !== 'string' || !value.trim();
     const brandName = isPlaceholder(info.brandName) ? 'Rude Gift Print' : info.brandName;
     const companyName = isPlaceholder(info.companyName) ? '' : info.companyName;
@@ -33,6 +34,23 @@ async function loadStoreInfo() {
     });
 
     const legalInfoReady = Boolean(payload.readiness?.legalInfoReady);
+    if (checkoutAvailabilityNotice) {
+      const checkoutReady = payload.readiness?.checkoutReady === true;
+      checkoutAvailabilityNotice.hidden = checkoutReady;
+      if (!checkoutReady) {
+        checkoutAvailabilityNotice.replaceChildren(
+          document.createTextNode('Zamówienia online są obecnie wstrzymane. W sprawach zakupów, zwrotów lub reklamacji skontaktuj się z nami: '),
+        );
+        const email = document.createElement('a');
+        email.href = `mailto:${info.email || 'kontakt@rude-gp.pl'}`;
+        email.textContent = info.email || 'kontakt@rude-gp.pl';
+        const separator = document.createTextNode(' lub ');
+        const phone = document.createElement('a');
+        phone.href = `tel:${String(info.phone || '42 207 0250').replace(/[^+\d]/g, '')}`;
+        phone.textContent = info.phone || '42 207 0250';
+        checkoutAvailabilityNotice.append(email, separator, phone, document.createTextNode('.'));
+      }
+    }
     const robotsMeta = document.querySelector('meta[name="robots"]');
     if (robotsMeta) robotsMeta.content = legalInfoReady ? 'index, follow' : 'noindex, nofollow';
     const supportForm = document.getElementById('supportRequestForm');
@@ -47,6 +65,11 @@ async function loadStoreInfo() {
         : fields.some((field) => isPlaceholder(field.textContent));
     });
   } catch {
+    const checkoutAvailabilityNotice = document.getElementById('checkoutAvailabilityNotice');
+    if (checkoutAvailabilityNotice) {
+      checkoutAvailabilityNotice.textContent = 'Nie możemy teraz potwierdzić dostępności zakupów online. Spróbuj ponownie za chwilę.';
+      checkoutAvailabilityNotice.hidden = false;
+    }
     const supportPending = document.querySelector('[data-support-pending]');
     if (supportPending) supportPending.hidden = true;
   }

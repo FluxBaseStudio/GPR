@@ -11,6 +11,7 @@ const trackingPages = {
   'dpd-courier': 'https://tracktrace.dpd.com.pl/',
   'dpd-pickup': 'https://tracktrace.dpd.com.pl/',
   'inpost-pickup': 'https://inpost.pl/sledzenie-przesylek',
+  'inpost-courier': 'https://inpost.pl/sledzenie-przesylek',
 };
 
 function escapeHtml(value) {

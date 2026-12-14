@@ -189,10 +189,10 @@ async function loadProducts({ append = false } = {}) {
       catalogEmpty.hidden = true;
       const catalogNotConfigured = payload.error === 'products_not_configured';
       catalogStatus.querySelector('span').textContent = catalogNotConfigured
-        ? 'Katalog produktów jest teraz niedostępny. Napisz do nas, a pomożemy Ci.'
+        ? 'Oferta jest chwilowo niedostępna. Napisz do nas, jeśli chcesz zapytać o produkty.'
         : response.status === 503
-          ? 'Nie możemy teraz wyświetlić oferty. Spróbuj ponownie albo skontaktuj się z nami.'
-          : 'Nie udało się wczytać produktów. Spróbuj ponownie albo skontaktuj się z nami.';
+          ? 'Nie możemy teraz wyświetlić oferty. Spróbuj ponownie później albo skontaktuj się z nami.'
+          : 'Nie udało się wczytać oferty. Spróbuj ponownie albo skontaktuj się z nami.';
       catalogStatus.hidden = false;
       if (catalogContactLink) catalogContactLink.hidden = false;
       if (retryCatalogButton) retryCatalogButton.hidden = catalogNotConfigured;

@@ -243,6 +243,15 @@
     const options = state.delivery.optionsByCountry[state.delivery.country] || [];
     // Do not show pickup methods that customers cannot actually complete until their point APIs are connected.
     const availableOptions = options.filter((option) => option.kind !== 'pickup' || option.pointSelectionReady);
+    const pickupUnavailable = options.some((option) => option.kind === 'pickup' && !option.pointSelectionReady);
+    if (deliveryOptionsNote && pickupUnavailable) {
+      const pickupNotice = availableOptions.some((option) => option.kind === 'courier')
+        ? 'Punkty odbioru dla tego kraju nie są teraz dostępne; możesz wybrać dostawę kurierską.'
+        : 'Punkty odbioru dla tego kraju nie są teraz dostępne.';
+      deliveryOptionsNote.textContent = state.delivery.ratesConfirmed
+        ? `${state.delivery.ratesNote || 'Stała opłata sklepu za zamówienie.'} ${pickupNotice}`
+        : pickupNotice;
+    }
     if (!availableOptions.some((option) => option.id === state.delivery.methodId)) {
       state.delivery.methodId = '';
       state.delivery.pickupPoint = null;
@@ -341,7 +350,7 @@
     if (summaryNote) {
       summaryNote.textContent = state.checkoutReady
         ? 'Płatność jest obsługiwana na bezpiecznej stronie Stripe. Pełny koszt zobaczysz przed zapłatą.'
-        : 'Zakupy online są chwilowo niedostępne. Na tym etapie żadna płatność nie zostanie pobrana.';
+        : 'Twój koszyk pozostaje zapisany. Płatność online jest chwilowo niedostępna.';
     }
 
     state.items.forEach((item, index) => {
@@ -405,7 +414,7 @@
     if (readinessNote) {
       readinessNote.replaceChildren();
       if (!state.checkoutReady && state.items.length) {
-        readinessNote.append(makeElement('span', '', 'Zamówienia online są obecnie wstrzymane. W sprawie dostępności produktów skontaktuj się z nami: '));
+        readinessNote.append(makeElement('span', '', 'Sprzedaż internetowa jest chwilowo niedostępna. W sprawie produktu napisz do nas: '));
         const contactLink = makeElement('a', '', 'kontakt@rude-gp.pl');
         contactLink.href = 'mailto:kontakt@rude-gp.pl';
         readinessNote.append(contactLink);
@@ -428,9 +437,7 @@
       checkoutStatus.textContent = 'Faktury nie są jeszcze skonfigurowane. Odznacz tę opcję albo wróć po jej uruchomieniu.';
     } else if (state.notice) {
       checkoutStatus.textContent = state.notice;
-    } else if (!state.checkoutReady && state.items.length) {
-      checkoutStatus.textContent = 'Płatność online nie jest teraz dostępna. Koszyk pozostaje zapisany w tej przeglądarce.';
-    } else if (state.items.length && !policiesAccepted?.checked) {
+    } else if (state.checkoutReady && state.items.length && !policiesAccepted?.checked) {
       checkoutStatus.textContent = 'Przed płatnością potwierdź regulamin oraz zapoznaj się z informacjami o zakupie.';
     } else {
       checkoutStatus.textContent = '';

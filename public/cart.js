@@ -158,6 +158,7 @@
     } catch {
       state.notice = 'Koszyk działa do końca tej wizyty, ale przeglądarka nie pozwoliła go zapisać.';
     }
+    window.dispatchEvent(new Event('rude-gift-cart-change'));
   }
 
   function formatPrice(amount, currency) {
@@ -411,6 +412,19 @@
     const selectedPickupMissing = selectedDelivery?.kind === 'pickup' && !state.delivery.pickupPoint;
     const amountTooLarge = checkoutAmountExceeded(Number.isSafeInteger(selectedDelivery?.amount) ? selectedDelivery.amount : 0);
     checkoutButton.disabled = !state.items.length || !state.checkoutReady || (state.invoiceRequested && !state.invoiceReady) || mixedCurrencies || deliveryCurrencyMismatch || !selectedDelivery || selectedPickupUnavailable || selectedPickupMissing || amountTooLarge || !policiesAccepted?.checked || state.busy;
+    if (!state.items.length) checkoutButton.textContent = 'Koszyk jest pusty';
+    else if (state.busy) checkoutButton.textContent = 'Przygotowuję płatność…';
+    else if (!state.checkoutReady) checkoutButton.textContent = 'Zakupy online niedostępne';
+    else if (state.invoiceRequested && !state.invoiceReady) checkoutButton.textContent = 'Faktura chwilowo niedostępna';
+    else if (mixedCurrencies) checkoutButton.textContent = 'Użyj jednej waluty';
+    else if (deliveryCurrencyMismatch) checkoutButton.textContent = 'Dostawa niedostępna';
+    else if (selectedPickupUnavailable) checkoutButton.textContent = 'Wybierz inną dostawę';
+    else if (selectedPickupMissing) checkoutButton.textContent = 'Wybierz punkt odbioru';
+    else if (!selectedDelivery) checkoutButton.textContent = 'Wybierz metodę dostawy';
+    else if (amountTooLarge) checkoutButton.textContent = 'Zmniejsz liczbę sztuk';
+    else if (!policiesAccepted?.checked) checkoutButton.textContent = 'Potwierdź regulamin';
+    else checkoutButton.textContent = 'Przejdź do płatności';
+    checkoutButton.classList.toggle('is-unavailable', state.items.length > 0 && !state.checkoutReady);
     if (readinessNote) {
       readinessNote.replaceChildren();
       if (!state.checkoutReady && state.items.length) {

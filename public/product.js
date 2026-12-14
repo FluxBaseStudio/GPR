@@ -379,6 +379,10 @@ productAddButton.addEventListener('click', () => {
   if (added) productAddStatus.textContent = 'Produkt dodano do koszyka.';
 });
 
+window.addEventListener('rude-gift-cart-change', () => {
+  if (productAddStatus.textContent === 'Produkt dodano do koszyka.') productAddStatus.textContent = '';
+});
+
 document.getElementById('galleryPrevious').addEventListener('click', () => selectImage(activeImageIndex - 1));
 document.getElementById('galleryNext').addEventListener('click', () => selectImage(activeImageIndex + 1));
 productRetryButton.addEventListener('click', loadProduct);

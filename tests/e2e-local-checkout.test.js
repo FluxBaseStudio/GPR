@@ -590,6 +590,27 @@ test('isolated checkout, order management, support upload, and transactional ema
 
     await stopChild(child);
     appEnvironment.CUSTOMS_EXPORT_CONFIRMED = 'true';
+    appEnvironment.INPOST_GEOWIDGET_TOKEN = '';
+    appEnvironment.INPOST_API_CLIENT_ID = '';
+    appEnvironment.INPOST_API_CLIENT_SECRET = '';
+    appEnvironment.DPD_PICKUP_API_KEY = '';
+    child = startApp();
+    const withoutPickupCredentials = await readReadiness('Aplikacja nie uruchomiła się bez danych API punktów odbioru.');
+    assert.equal(withoutPickupCredentials.readiness.inpostPickupReady, false);
+    assert.equal(withoutPickupCredentials.readiness.dpdPickupReady, false);
+    assert.equal(withoutPickupCredentials.readiness.pickupSelectionReady, false);
+    assert.equal(withoutPickupCredentials.readiness.deliveryReady, true, 'Missing pickup-point credentials must not disable courier delivery.');
+    assert.equal(withoutPickupCredentials.readiness.checkoutReady, true, 'Missing pickup-point credentials must not block checkout when courier delivery is available.');
+    const polandOptionsWithoutPickupKeys = withoutPickupCredentials.delivery.optionsByCountry.PL;
+    assert.ok(polandOptionsWithoutPickupKeys.some((option) => option.id === 'dhl-ecommerce' && option.kind === 'courier'));
+    assert.ok(polandOptionsWithoutPickupKeys.some((option) => option.id === 'dpd-courier' && option.kind === 'courier'));
+    assert.ok(polandOptionsWithoutPickupKeys.filter((option) => option.kind === 'pickup').every((option) => !option.pointSelectionReady));
+
+    await stopChild(child);
+    appEnvironment.INPOST_GEOWIDGET_TOKEN = 'fixture_geowidget_token';
+    appEnvironment.INPOST_API_CLIENT_ID = 'fixture_client_id';
+    appEnvironment.INPOST_API_CLIENT_SECRET = 'fixture_client_secret';
+    appEnvironment.DPD_PICKUP_API_KEY = 'fixture_dpd_key';
     child = startApp();
 
     const request = (method, route, body, cookie, forwardedFor, extraHeaders = {}) => fetch(baseUrl + route, {

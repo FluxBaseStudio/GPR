@@ -41,7 +41,6 @@
     invoiceRequested: readInvoicePreference(),
     invoiceReady: false,
     checkoutReady: false,
-    pickupSelectionReady: false,
     delivery: { ...initialDeliverySelection, currency: 'pln', ratesConfirmed: false, ratesNote: '', inpostGeowidgetToken: '', countries: {}, optionsByCountry: {} },
     busy: false,
     notice: '',
@@ -159,6 +158,7 @@
     } catch {
       state.notice = 'Koszyk działa do końca tej wizyty, ale przeglądarka nie pozwoliła go zapisać.';
     }
+    window.dispatchEvent(new Event('rude-gift-cart-change'));
   }
 
   function formatPrice(amount, currency) {
@@ -242,23 +242,33 @@
     }
 
     const options = state.delivery.optionsByCountry[state.delivery.country] || [];
-    if (!options.some((option) => option.id === state.delivery.methodId)) {
+    // Do not show pickup methods that customers cannot actually complete until their point APIs are connected.
+    const availableOptions = options.filter((option) => option.kind !== 'pickup' || option.pointSelectionReady);
+    const pickupUnavailable = options.some((option) => option.kind === 'pickup' && !option.pointSelectionReady);
+    if (deliveryOptionsNote && pickupUnavailable) {
+      const pickupNotice = availableOptions.some((option) => option.kind === 'courier')
+        ? 'Punkty odbioru dla tego kraju nie są teraz dostępne; możesz wybrać dostawę kurierską.'
+        : 'Punkty odbioru dla tego kraju nie są teraz dostępne.';
+      deliveryOptionsNote.textContent = state.delivery.ratesConfirmed
+        ? `${state.delivery.ratesNote || 'Stała opłata sklepu za zamówienie.'} ${pickupNotice}`
+        : pickupNotice;
+    }
+    if (!availableOptions.some((option) => option.id === state.delivery.methodId)) {
       state.delivery.methodId = '';
       state.delivery.pickupPoint = null;
       saveDeliverySelection();
     }
     deliveryOptionsElement.replaceChildren();
-    if (!options.length) {
+    if (!availableOptions.length) {
       deliveryOptionsElement.append(makeElement('p', 'delivery-empty-note', 'Dostawa do wybranego kraju nie jest obecnie dostępna. Wybierz inny kraj lub skontaktuj się z nami.'));
     }
-    options.forEach((option) => {
-      const label = makeElement('label', `delivery-option${option.kind === 'pickup' && !option.pointSelectionReady ? ' is-unavailable' : ''}`);
+    availableOptions.forEach((option) => {
+      const label = makeElement('label', 'delivery-option');
       const input = document.createElement('input');
       input.type = 'radio';
       input.name = 'deliveryMethod';
       input.value = option.id;
       input.checked = option.id === state.delivery.methodId;
-      input.disabled = option.kind === 'pickup' && !option.pointSelectionReady;
       input.addEventListener('change', () => {
         if (state.delivery.methodId !== option.id) state.delivery.pickupPoint = null;
         state.delivery.methodId = option.id;
@@ -269,9 +279,7 @@
       const copy = makeElement('span', 'delivery-option-copy');
       copy.append(makeElement('strong', '', option.label));
       if (option.kind === 'pickup') {
-        copy.append(makeElement('small', '', option.pointSelectionReady
-          ? 'Wybierz konkretny punkt odbioru.'
-          : 'Wybór punktu odbioru jest chwilowo niedostępny. Wybierz inną metodę dostawy.'));
+        copy.append(makeElement('small', '', 'Wybierz konkretny punkt odbioru.'));
       } else if (option.carrier === 'DHL eCommerce' && option.country !== 'PL' && ['BG', 'CY', 'DK', 'EE', 'FI', 'LT', 'LV', 'SE'].includes(option.country)) {
         copy.append(makeElement('small', '', 'DHL kieruje przesyłkę do lokalnego punktu partnera; w koszyku nie wybierasz konkretnego punktu.'));
       }
@@ -339,6 +347,13 @@
         : (state.items.length ? 'Sprawdź przy płatności' : formatPrice(0, 'pln'));
     }
 
+    const summaryNote = document.getElementById('cartSummaryNote');
+    if (summaryNote) {
+      summaryNote.textContent = state.checkoutReady
+        ? 'Płatność jest obsługiwana na bezpiecznej stronie Stripe. Pełny koszt zobaczysz przed zapłatą.'
+        : 'Twój koszyk pozostaje zapisany. Płatność online jest chwilowo niedostępna.';
+    }
+
     state.items.forEach((item, index) => {
       const row = makeElement('article', 'cart-item');
       if (item.imageUrl) {
@@ -397,8 +412,27 @@
     const selectedPickupMissing = selectedDelivery?.kind === 'pickup' && !state.delivery.pickupPoint;
     const amountTooLarge = checkoutAmountExceeded(Number.isSafeInteger(selectedDelivery?.amount) ? selectedDelivery.amount : 0);
     checkoutButton.disabled = !state.items.length || !state.checkoutReady || (state.invoiceRequested && !state.invoiceReady) || mixedCurrencies || deliveryCurrencyMismatch || !selectedDelivery || selectedPickupUnavailable || selectedPickupMissing || amountTooLarge || !policiesAccepted?.checked || state.busy;
+    if (!state.items.length) checkoutButton.textContent = 'Koszyk jest pusty';
+    else if (state.busy) checkoutButton.textContent = 'Przygotowuję płatność…';
+    else if (!state.checkoutReady) checkoutButton.textContent = 'Zakupy online niedostępne';
+    else if (state.invoiceRequested && !state.invoiceReady) checkoutButton.textContent = 'Faktura chwilowo niedostępna';
+    else if (mixedCurrencies) checkoutButton.textContent = 'Użyj jednej waluty';
+    else if (deliveryCurrencyMismatch) checkoutButton.textContent = 'Dostawa niedostępna';
+    else if (selectedPickupUnavailable) checkoutButton.textContent = 'Wybierz inną dostawę';
+    else if (selectedPickupMissing) checkoutButton.textContent = 'Wybierz punkt odbioru';
+    else if (!selectedDelivery) checkoutButton.textContent = 'Wybierz metodę dostawy';
+    else if (amountTooLarge) checkoutButton.textContent = 'Zmniejsz liczbę sztuk';
+    else if (!policiesAccepted?.checked) checkoutButton.textContent = 'Potwierdź regulamin';
+    else checkoutButton.textContent = 'Przejdź do płatności';
+    checkoutButton.classList.toggle('is-unavailable', state.items.length > 0 && !state.checkoutReady);
     if (readinessNote) {
-      readinessNote.textContent = 'Zakupy online są obecnie niedostępne. W sprawie oferty lub wcześniejszego zamówienia skontaktuj się z nami.';
+      readinessNote.replaceChildren();
+      if (!state.checkoutReady && state.items.length) {
+        readinessNote.append(makeElement('span', '', 'Sprzedaż internetowa jest chwilowo niedostępna. W sprawie produktu napisz do nas: '));
+        const contactLink = makeElement('a', '', 'kontakt@rude-gp.pl');
+        contactLink.href = 'mailto:kontakt@rude-gp.pl';
+        readinessNote.append(contactLink);
+      }
       readinessNote.hidden = state.checkoutReady || state.items.length === 0;
     }
     if (mixedCurrencies) {
@@ -417,9 +451,7 @@
       checkoutStatus.textContent = 'Faktury nie są jeszcze skonfigurowane. Odznacz tę opcję albo wróć po jej uruchomieniu.';
     } else if (state.notice) {
       checkoutStatus.textContent = state.notice;
-    } else if (!state.checkoutReady && state.items.length) {
-      checkoutStatus.textContent = 'Zakupy online są obecnie niedostępne. Skontaktuj się z nami, jeśli potrzebujesz informacji.';
-    } else if (state.items.length && !policiesAccepted?.checked) {
+    } else if (state.checkoutReady && state.items.length && !policiesAccepted?.checked) {
       checkoutStatus.textContent = 'Przed płatnością potwierdź regulamin oraz zapoznaj się z informacjami o zakupie.';
     } else {
       checkoutStatus.textContent = '';
@@ -708,7 +740,7 @@
       existing.amount = amount;
     } else {
       if (state.items.length >= 20) {
-        state.notice = 'Torba może zawierać maksymalnie 20 różnych wariantów.';
+        state.notice = 'Koszyk może zawierać maksymalnie 20 różnych wariantów.';
         openCart();
         renderCart();
         return false;
@@ -731,7 +763,7 @@
         quantity: 1,
       });
     }
-    state.notice = 'Dodano produkt do torby.';
+    state.notice = 'Dodano produkt do koszyka.';
     saveCart();
     renderCart();
     openCart();
@@ -745,7 +777,6 @@
       const payload = await response.json();
       state.checkoutReady = Boolean(payload.readiness?.checkoutReady);
       state.invoiceReady = Boolean(payload.readiness?.paidInvoiceEmailReady);
-      state.pickupSelectionReady = Boolean(payload.readiness?.pickupSelectionReady);
       state.delivery = {
         country: state.delivery.country,
         methodId: state.delivery.methodId,

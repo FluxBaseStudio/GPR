@@ -41,6 +41,8 @@ const API_BASE = process.env.NODE_ENV === 'test'
   : 'https://api.stripe.com/v1';
 const DEPARTMENTS = new Set(['men', 'women', 'kids', 'all']);
 const CATEGORIES = new Set(['pants', 'blouses', 'hoodies', 'sweaters', 'accessories']);
+const SIZE_SELECTION_CATEGORIES = new Set(['pants', 'blouses', 'hoodies', 'sweaters']);
+const STORE_CLOTHING_SIZES = new Set(['S', 'M', 'L', 'XL', '2XL', '3XL']);
 const SIZE_GUIDE_DEPARTMENTS = ['men', 'women', 'kids'];
 const SIZE_GUIDE_CATEGORIES = ['pants', 'blouses', 'hoodies'];
 // Monaco is outside the EU but is treated as French territory for EU customs rules.
@@ -163,6 +165,7 @@ const deliverySummaryNames = {
   'dpd-courier': 'DPD kurier',
   'dpd-pickup': 'DPD Pickup',
   'inpost-pickup': 'InPost International',
+  'inpost-courier': 'InPost International · kurier',
 };
 const deliveryCountryCount = Object.keys(deliveryConfig.countries || {}).length;
 const deliveryMethodSummaries = (Array.isArray(deliveryConfig.methods) ? deliveryConfig.methods : [])
@@ -526,7 +529,7 @@ function deliveryOptionsForCountry(country) {
         : method.flatFeeByCountry?.default,
       currency: deliveryConfig.currency || 'pln',
       pointSelectionReady: method.kind !== 'pickup' || (
-        method.id === 'inpost-pickup' ? inpostPointVerificationReady() :
+        method.id === 'inpost-pickup' ? inpostPointVerificationReady() && Boolean(process.env.INPOST_GEOWIDGET_TOKEN) :
           method.id === 'dpd-pickup' ? dpdPickupVerificationReady() : false
       ),
     }))
@@ -626,7 +629,9 @@ function checkoutReadiness() {
   const livePaymentsSiteReady = !stripeUsesLiveKey || Boolean(
     siteUrl?.protocol === 'https:' && !['localhost', '127.0.0.1', '::1'].includes(siteUrl.hostname),
   );
-  const deliveryReady = validDeliveryConfig && deliveryRatesConfirmed && pickupSelectionReady;
+  // Courier delivery can be used without pickup-point APIs. Each pickup method is
+  // validated separately at selection and again when creating the Stripe session.
+  const deliveryReady = validDeliveryConfig && deliveryRatesConfirmed;
   const transactionalEmailReady = smtpReady(storeInfo);
   const paidInvoiceEmailReady = process.env.STRIPE_PAID_INVOICE_EMAILS_CONFIRMED === 'true';
   const checkoutReady = databaseReady && checkoutExplicitlyEnabled && catalogReady && webhookReady && deliveryReady && siteUrlIsSecure && livePaymentsSiteReady && storeLegalInfoReady && validContactEmail && transactionalEmailReady && taxConfigurationReady && customsExportReady && dataHandlingReady && adminSecurityReady && backupConfigurationReady;
@@ -1572,6 +1577,13 @@ function createSupportRequest(body) {
 async function submitSupportRequest(req, res) {
   enforceRateLimit(req, { maxRequests: 5, windowMs: 15 * 60_000 });
   assertSameOrigin(req);
+  if (!checkoutReadiness().legalInfoReady) {
+    throw new HttpError(
+      503,
+      'Formularz zwrotów i reklamacji będzie dostępny po zatwierdzeniu informacji o sklepie i prywatności.',
+      'support_form_not_configured',
+    );
+  }
   const body = await readJson(req, IS_VERCEL ? 4 * 1024 * 1024 : 18 * 1024 * 1024);
   if (typeof body?.website === 'string' && body.website.trim()) {
     sendJson(res, 202, { accepted: true });
@@ -1838,9 +1850,9 @@ function isStorePrice(price) {
 }
 
 function priceVariantLabel(price) {
-  const raw = price?.metadata?.option || price?.metadata?.size || '';
+  const raw = price?.metadata?.option || price?.metadata?.size || price?.nickname || '';
   if (typeof raw !== 'string' || /[\u0000-\u001f\u007f]/.test(raw)) return '';
-  return raw.trim().slice(0, 60);
+  return raw.trim().replace(/^size:/i, '').slice(0, 60);
 }
 
 async function checkoutShippingSummary(session) {
@@ -1922,6 +1934,7 @@ async function getProductDetails(productId, res) {
 }
 
 function publicStoreInfo() {
+  const readiness = checkoutReadiness();
   return {
     storeInfo,
     delivery: {
@@ -1932,7 +1945,11 @@ function publicStoreInfo() {
       inpostGeowidgetToken: process.env.INPOST_GEOWIDGET_TOKEN || '',
       optionsByCountry: Object.fromEntries(Object.keys(deliveryConfig.countries || {}).map((country) => [country, deliveryOptionsForCountry(country)])),
     },
-    readiness: checkoutReadiness(),
+    readiness: {
+      checkoutReady: readiness.checkoutReady,
+      legalInfoReady: readiness.legalInfoReady,
+      paidInvoiceEmailReady: readiness.paidInvoiceEmailReady,
+    },
   };
 }
 
@@ -1977,10 +1994,15 @@ async function createCheckout(req, res) {
   }
   let pickupPoint = null;
   if (deliveryOption.kind === 'pickup') {
-    if (!checkoutReadiness().pickupSelectionReady) {
-      throw new HttpError(503, 'Płatności z wyborem punktu będą dostępne po uruchomieniu i zweryfikowaniu integracji przewoźników.', 'pickup_point_not_ready');
-    }
+    const readiness = checkoutReadiness();
     const expectedProvider = deliveryOption.id === 'inpost-pickup' ? 'inpost' : 'dpd';
+    const providerReady = expectedProvider === 'inpost' ? readiness.inpostPickupReady : readiness.dpdPickupReady;
+    if (!providerReady) {
+      const message = expectedProvider === 'inpost'
+        ? 'Punkty InPost będą dostępne po skonfigurowaniu mapy i serwerowego dostępu do API InPost.'
+        : 'Punkty DPD Pickup będą dostępne po skonfigurowaniu dostępu do MyPUDO.';
+      throw new HttpError(503, message, 'pickup_point_not_ready');
+    }
     if (expectedProvider === 'inpost' && !process.env.INPOST_GEOWIDGET_TOKEN) {
       throw new HttpError(503, 'Mapa InPost wymaga klucza przypisanego do domeny sklepu.', 'inpost_widget_not_ready');
     }
@@ -2017,6 +2039,9 @@ async function createCheckout(req, res) {
       throw new HttpError(400, 'Produkt lub cena nie są dostępne w sklepie.', 'product_unavailable');
     }
     const canonicalVariant = priceVariantLabel(price);
+    if (SIZE_SELECTION_CATEGORIES.has(product.metadata?.category) && !STORE_CLOTHING_SIZES.has(canonicalVariant.toUpperCase())) {
+      throw new HttpError(400, 'Dla tego produktu nie ma jeszcze wybranego, dostępnego rozmiaru.', 'product_size_unavailable');
+    }
     if ((item.productId && item.productId !== product.id) || item.variant !== canonicalVariant) {
       throw new HttpError(400, 'Wariant produktu zmienił się. Otwórz produkt i wybierz go ponownie.', 'product_variant_changed');
     }
@@ -2354,6 +2379,16 @@ async function updateAdminOrder(req, orderId, res) {
   if (!ORDER_STATUSES.has(status)) {
     throw new HttpError(400, 'Wybierz prawidłowy status zamówienia.', 'invalid_order_status');
   }
+  let trackingNumber = '';
+  if (Object.hasOwn(body || {}, 'trackingNumber')) {
+    if (typeof body.trackingNumber !== 'string') {
+      throw new HttpError(400, 'Numer przesyłki musi być tekstem.', 'invalid_tracking_number');
+    }
+    trackingNumber = body.trackingNumber.trim();
+    if (trackingNumber.length > 80 || (trackingNumber && !/^[A-Za-z0-9][A-Za-z0-9 ._/-]{0,79}$/.test(trackingNumber))) {
+      throw new HttpError(400, 'Sprawdź numer przesyłki i usuń niedozwolone znaki.', 'invalid_tracking_number');
+    }
+  }
   const orders = readOrders();
   const order = orders.find((item) => item.id === orderId);
   if (!order) throw new HttpError(404, 'Nie znaleziono zamówienia.', 'order_not_found');
@@ -2362,7 +2397,10 @@ async function updateAdminOrder(req, orderId, res) {
   }
   const previousStatus = order.fulfillmentStatus;
   const statusChanged = previousStatus !== status;
-  if (statusChanged) {
+  const previousTrackingNumber = typeof order.trackingNumber === 'string' ? order.trackingNumber : '';
+  const trackingNumberChanged = Object.hasOwn(body || {}, 'trackingNumber') && previousTrackingNumber !== trackingNumber;
+  if (trackingNumberChanged) order.trackingNumber = trackingNumber;
+  if (statusChanged || trackingNumberChanged) {
     order.fulfillmentStatus = status;
     order.updatedAt = new Date().toISOString();
   }
@@ -2372,11 +2410,16 @@ async function updateAdminOrder(req, orderId, res) {
   }
   writeOrders(orders);
   let emailQueued = false;
+  let emailKind = '';
   const statusEvent = [...order.fulfillmentHistory].reverse().find((entry) => entry.status === status && entry.source === 'admin');
-  if (statusEvent && isPaidOrder(order)) {
+  if (statusChanged && statusEvent && isPaidOrder(order)) {
     emailQueued = queueOrderEmail(order, 'status_changed', `status:${order.id}:${statusEvent.changedAt}`);
+    if (emailQueued) emailKind = 'status_changed';
+  } else if (trackingNumberChanged && trackingNumber && status === 'shipped' && isPaidOrder(order)) {
+    emailQueued = queueOrderEmail(order, 'tracking_updated', `tracking:${order.id}:${order.updatedAt}`);
+    if (emailQueued) emailKind = 'tracking_updated';
   }
-  sendJson(res, 200, { order, emailQueued });
+  sendJson(res, 200, { order, emailQueued, emailKind, trackingNumberChanged });
 }
 
 async function handleWebhook(req, res) {

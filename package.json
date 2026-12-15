@@ -13,5 +13,8 @@
   "dependencies": {
     "@neondatabase/serverless": "^1.0.2",
     "@vercel/blob": "^2.3.0"
+  },
+  "overrides": {
+    "@vercel/cli-config": "0.3.6"
   }
 }

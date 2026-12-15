@@ -56,6 +56,13 @@ const fulfillmentLabels = {
   delivered: 'Dostarczone',
   cancelled: 'Anulowane',
 };
+const trackingPages = {
+  'dhl-ecommerce': 'https://www.dhl.com/pl-pl/home/tracking.html',
+  'dpd-courier': 'https://tracktrace.dpd.com.pl/',
+  'dpd-pickup': 'https://tracktrace.dpd.com.pl/',
+  'inpost-pickup': 'https://inpost.pl/sledzenie-przesylek',
+  'inpost-courier': 'https://inpost.pl/sledzenie-przesylek',
+};
 const paymentLabels = {
   paid: 'Opłacone',
   no_payment_required: 'Opłacone',
@@ -636,6 +643,20 @@ function createOrderCard(order) {
     const pickup = order.delivery.pickupPoint;
     totalBlock.append(makeElement('small', 'admin-order-pickup-point', `Punkt odbioru: ${[pickup.id, pickup.name, pickup.address].filter(Boolean).join(' · ')}`));
   }
+  if (order.trackingNumber) {
+    const tracking = makeElement('div', 'admin-order-tracking');
+    tracking.append(makeElement('small', '', 'Numer przesyłki'));
+    tracking.append(makeElement('strong', '', order.trackingNumber));
+    const trackingPage = trackingPages[order.delivery?.methodId];
+    if (trackingPage) {
+      const trackingLink = makeElement('a', '', 'Otwórz śledzenie');
+      trackingLink.href = trackingPage;
+      trackingLink.target = '_blank';
+      trackingLink.rel = 'noopener noreferrer';
+      tracking.append(trackingLink);
+    }
+    totalBlock.append(tracking);
+  }
   const totalRow = makeElement('div', 'admin-order-total-row');
   totalRow.append(makeElement('span', '', 'Razem'));
   totalRow.append(makeElement('strong', '', formatMoney(order.amountTotal, order.currency)));
@@ -662,18 +683,29 @@ function createOrderCard(order) {
   statusSelect.value = order.fulfillmentStatus === 'waiting' ? 'waiting' : (order.fulfillmentStatus || 'new');
   statusSelect.disabled = !paid;
   statusLabel.append(statusSelect);
+  const trackingLabel = makeElement('label', 'admin-tracking-field', 'Numer przesyłki');
+  const trackingInput = document.createElement('input');
+  trackingInput.type = 'text';
+  trackingInput.maxLength = 80;
+  trackingInput.autocomplete = 'off';
+  trackingInput.spellcheck = false;
+  trackingInput.placeholder = 'Wpisz numer z etykiety';
+  trackingInput.value = typeof order.trackingNumber === 'string' ? order.trackingNumber : '';
+  trackingInput.setAttribute('aria-label', `Numer przesyłki zamówienia ${order.id}`);
+  trackingInput.disabled = !paid;
+  trackingLabel.append(trackingInput);
   const cancellationNote = makeElement('p', 'admin-cancel-note', 'Status „Anulowane” nie zwraca płatności. Zwrot trzeba obsłużyć oddzielnie w Stripe.');
   cancellationNote.hidden = statusSelect.value !== 'cancelled';
   statusSelect.addEventListener('change', () => {
     cancellationNote.hidden = statusSelect.value !== 'cancelled';
   });
-  const saveButton = makeElement('button', 'admin-save-status', 'Zapisz status');
+  const saveButton = makeElement('button', 'admin-save-status', 'Zapisz zmiany');
   saveButton.type = 'submit';
   saveButton.disabled = !paid;
-  controls.append(statusLabel, cancellationNote, saveButton);
+  controls.append(statusLabel, trackingLabel, cancellationNote, saveButton);
   controls.addEventListener('submit', (event) => {
     event.preventDefault();
-    saveOrderStatus(order.id, statusSelect.value, saveButton);
+    saveOrderStatus(order.id, statusSelect.value, trackingInput.value, saveButton);
   });
 
   const history = Array.isArray(order.fulfillmentHistory) ? order.fulfillmentHistory : [];
@@ -741,23 +773,25 @@ async function loadOrders({ silent = false } = {}) {
   }
 }
 
-async function saveOrderStatus(orderId, status, button) {
+async function saveOrderStatus(orderId, status, trackingNumber, button) {
   button.disabled = true;
   try {
     const response = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({ status, trackingNumber }),
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.message || 'Nie udało się zapisać statusu.');
     orders = orders.map((order) => order.id === orderId ? {
       ...payload.order,
-      emailNotifications: payload.emailQueued ? [{ kind: 'status_changed', status: 'pending' }] : order.emailNotifications,
+      emailNotifications: payload.emailQueued ? [{ kind: payload.emailKind || 'status_changed', status: 'pending' }] : order.emailNotifications,
     } : order);
     applyOrderFilters();
     adminNotice.textContent = payload.emailQueued
-      ? 'Zapisano etap. E-mail do klienta czeka na wysyłkę.'
+      ? payload.emailKind === 'tracking_updated'
+        ? 'Zapisano numer przesyłki. E-mail do klienta czeka na wysyłkę.'
+        : 'Zapisano etap. E-mail do klienta czeka na wysyłkę.'
       : 'Zapisano status zamówienia.';
     adminNotice.hidden = false;
   } catch (error) {

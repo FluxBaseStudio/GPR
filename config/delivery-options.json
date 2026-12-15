@@ -63,8 +63,24 @@
       "label": "InPost · punkt odbioru",
       "kind": "pickup",
       "countries": ["BE", "FR", "ES", "NL", "LU", "PT", "IT", "PL"],
-      "flatFeeByCountry": { "default": 5499, "PL": 2049 },
+      "flatFeeByCountry": { "default": 5499, "PL": 1299 },
       "estimatedDelivery": "Polska: 1–2 dni robocze; zagranica zależnie od kraju"
+    },
+    {
+      "id": "inpost-courier",
+      "carrier": "InPost International",
+      "label": "InPost International · kurier",
+      "kind": "courier",
+      "countries": ["AT", "CZ", "SK", "HU", "IT"],
+      "flatFeeByCountry": { "default": 6999 },
+      "estimatedDelivery": "około 2–5 dni roboczych",
+      "estimatedDeliveryByCountry": {
+        "AT": "około 3 dni robocze",
+        "CZ": "około 2 dni robocze",
+        "SK": "około 2 dni robocze",
+        "HU": "około 3 dni robocze",
+        "IT": "około 5 dni roboczych"
+      }
     },
     {
       "id": "dpd-pickup",

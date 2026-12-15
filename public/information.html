@@ -20,13 +20,13 @@
         <a href="/sklep?department=women">Damskie</a>
         <a href="/sklep?department=kids">Dla dzieci</a>
       </nav>
-      <a class="header-shop-link" href="/sklep">Sklep <span aria-hidden="true">↗</span></a>
+      <a class="header-shop-link" href="/sklep">Sklep</a>
     </header>
 
     <main class="info-main page-wrap">
       <p class="eyebrow">RUDE GIFT PRINT <span>/</span> INFORMACJE</p>
       <h1>Przejrzyste zasady.<br>Spokojne zakupy.</h1>
-      <p class="info-warning">Składanie zamówień online jest obecnie niedostępne. W sprawach dotyczących sklepu, zwrotów, reklamacji lub danych osobowych skontaktuj się z nami: <a href="mailto:kontakt@rude-gp.pl">kontakt@rude-gp.pl</a> lub <a href="tel:+48422070250">42 207 0250</a>.</p>
+      <p class="info-warning" id="checkoutAvailabilityNotice" aria-live="polite" hidden></p>
 
       <section class="info-block" aria-labelledby="companyTitle">
         <h2 id="companyTitle">Sprzedawca i kontakt</h2>
@@ -80,7 +80,7 @@
           <p>Umowa sprzedaży jest zawierana po potwierdzeniu przez Stripe skutecznej płatności i przyjęciu zamówienia przez Sprzedawcę. Potwierdzenie zamówienia i informacje o zakupie są wysyłane na podany adres e-mail. Jeżeli płatność nie zostanie potwierdzona, zamówienie nie jest kierowane do realizacji.</p>
 
           <h3>5. Dostawa</h3>
-          <p>Dostępne kraje i metody dostawy są wskazywane w koszyku. Sklep może udostępniać przesyłki DHL eCommerce, DPD (kurier lub punkt DPD Pickup) oraz InPost (punkt odbioru). W Bułgarii, na Cyprze, w Danii, Estonii, Finlandii, na Litwie, Łotwie i w Szwecji przesyłka DHL eCommerce jest kierowana do punktu partnera na trasie; klient nie wybiera tego punktu w koszyku. Dostępność, sposób doręczenia, opłata i szacowany czas zależą od kraju. W przypadku dostawy do punktu DPD Pickup lub InPost klient wybiera konkretny punkt, jeżeli ta metoda jest dostępna. Opłata za wybraną metodę jest doliczana do zamówienia raz i wyświetlana przed płatnością.</p>
+          <p>Dostępne kraje i metody dostawy są wskazywane w koszyku. Sklep może udostępniać przesyłki DHL eCommerce, DPD (kurier lub punkt DPD Pickup) oraz InPost International (punkt odbioru lub kurier, zależnie od kraju). W Bułgarii, na Cyprze, w Danii, Estonii, Finlandii, na Litwie, Łotwie i w Szwecji przesyłka DHL eCommerce jest kierowana do punktu partnera na trasie; klient nie wybiera tego punktu w koszyku. Dostępność, sposób doręczenia, opłata i szacowany czas zależą od kraju. W przypadku dostawy do punktu DPD Pickup lub InPost klient wybiera konkretny punkt, jeżeli ta metoda jest dostępna. Opłata za wybraną metodę jest doliczana do zamówienia raz i wyświetlana przed płatnością.</p>
           <p>Przewidywany termin dostawy jest orientacyjny i liczony zgodnie z informacją pokazaną przy wybranej metodzie. Sprzedawca informuje o wysyłce po przekazaniu paczki przewoźnikowi. Ryzyko przypadkowej utraty lub uszkodzenia towaru przechodzi na konsumenta z chwilą otrzymania towaru przez niego lub wskazaną przez niego osobę trzecią, z wyjątkiem przewoźnika.</p>
 
           <h3>6. Prawo odstąpienia od umowy</h3>
@@ -208,7 +208,7 @@
             <input id="supportWebsite" name="website" tabindex="-1" autocomplete="off">
           </label>
           <p class="support-form-status" id="supportFormStatus" role="status" aria-live="polite"></p>
-          <button class="button button-dark" type="submit">Wyślij zgłoszenie <span aria-hidden="true">↗</span></button>
+          <button class="button button-dark" type="submit">Wyślij zgłoszenie</button>
         </form>
       </section>
     </main>

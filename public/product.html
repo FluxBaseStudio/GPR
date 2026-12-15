@@ -9,6 +9,7 @@
     <title data-title-suffix="produkt">Rude Gift Print — produkt</title>
     <!--PRODUCT_SEO_HEAD-->
     <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/storefront.css">
     <script src="/site.js" defer></script>
     <script src="/cart.js" defer></script>
     <script src="/product.js" defer></script>
@@ -23,11 +24,11 @@
       <form class="header-search" action="/sklep" method="get" role="search">
         <label class="sr-only" for="productSearch">Szukaj w sklepie</label>
         <input id="productSearch" type="search" name="q" placeholder="Szukaj produktów" autocomplete="off">
-        <button type="submit" aria-label="Szukaj"><span aria-hidden="true">⌕</span></button>
+        <button type="submit" aria-label="Szukaj"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><circle cx="10.8" cy="10.8" r="6.6"></circle><path d="m16 16 4.2 4.2"></path></svg></button>
       </form>
       <div class="header-actions">
         <a class="header-link" href="/informacje">Kontakt</a>
-        <button class="cart-trigger" id="cartOpen" type="button" aria-haspopup="dialog" aria-controls="cartDialog" aria-label="Koszyk, 0 produktów">Torba <span id="cartCount">0</span></button>
+        <button class="cart-trigger" id="cartOpen" type="button" aria-haspopup="dialog" aria-controls="cartDialog" aria-label="Koszyk, 0 produktów"><svg class="cart-trigger-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M5.5 8h13l-1 12h-11z"></path><path d="M9 8V6.4a3 3 0 0 1 6 0V8"></path></svg><span class="cart-trigger-label">Koszyk</span><span class="cart-count" id="cartCount">0</span></button>
       </div>
     </header>
     <nav class="store-nav" aria-label="Działy sklepu">
@@ -39,21 +40,22 @@
     </nav>
 
     <main class="product-detail-main page-wrap">
-      <a class="product-back-link" id="productBackLink" href="/sklep">← Wróć do sklepu</a>
+      <a class="product-back-link" id="productBackLink" href="/sklep"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M19 12H5m0 0 6 6m-6-6 6-6"/></svg>Wróć do sklepu</a>
       <section class="product-load-state" id="productLoadState" role="status" aria-live="polite">
         <p class="eyebrow">RUDE GIFT PRINT <span>/</span> PRODUKT</p>
         <h1 id="productStateTitle">Ładuję szczegóły produktu.</h1>
         <p id="productStateMessage">Pobieram opis, zdjęcia i dostępne warianty.</p>
-        <button class="button button-dark" id="productRetry" type="button" hidden>Spróbuj ponownie <span aria-hidden="true">↻</span></button>
+        <a class="product-load-contact" id="productLoadContact" href="mailto:kontakt@rude-gp.pl" hidden>Skontaktuj się z nami</a>
+        <button class="button button-dark" id="productRetry" type="button" hidden>Spróbuj ponownie</button>
       </section>
 
       <section class="product-detail" id="productDetail" hidden aria-labelledby="productTitle">
         <div class="product-gallery">
           <div class="product-main-image" id="productMainImage" aria-live="polite"></div>
           <div class="product-gallery-controls" id="productGalleryControls" hidden>
-            <button class="gallery-arrow" id="galleryPrevious" type="button" aria-label="Poprzednie zdjęcie">←</button>
+            <button class="gallery-arrow" id="galleryPrevious" type="button" aria-label="Poprzednie zdjęcie"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M19 12H5m0 0 6 6m-6-6 6-6"/></svg></button>
             <p id="galleryCount" aria-live="polite"></p>
-            <button class="gallery-arrow" id="galleryNext" type="button" aria-label="Następne zdjęcie">→</button>
+            <button class="gallery-arrow" id="galleryNext" type="button" aria-label="Następne zdjęcie"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M5 12h14m0 0-6-6m6 6-6 6"/></svg></button>
           </div>
           <div class="product-thumbnails" id="productThumbnails" aria-label="Zdjęcia produktu"></div>
         </div>
@@ -67,7 +69,7 @@
           <div class="product-variant-picker" id="productVariantPicker" hidden>
             <label for="productVariant">Wybierz wariant</label>
             <select id="productVariant"></select>
-            <p>Wybierz dostępny rozmiar lub wariant przed dodaniem produktu do torby.</p>
+          <p id="productVariantHint">Wybierz dostępny rozmiar lub wariant przed dodaniem produktu do koszyka.</p>
           </div>
 
           <section class="product-size-guide" id="productSizeGuide" hidden aria-labelledby="productSizeGuideTitle">
@@ -75,13 +77,13 @@
             <div class="product-size-guide-image-wrap"><img id="productSizeGuideImage" alt="Tabela rozmiarów" loading="lazy"></div>
           </section>
 
-          <button class="button button-dark product-add-button" id="productAddButton" type="button" disabled>Dodaj do torby <span aria-hidden="true">+</span></button>
+          <button class="button button-dark product-add-button" id="productAddButton" type="button" disabled>Dodaj do koszyka</button>
           <p class="product-add-status" id="productAddStatus" role="status" aria-live="polite"></p>
-          <div class="product-share-row"><button class="product-share-button" id="copyProductLink" type="button">Kopiuj link do produktu <span aria-hidden="true">↗</span></button><span id="copyProductStatus" role="status" aria-live="polite"></span></div>
+          <div class="product-share-row"><button class="product-share-button" id="copyProductLink" type="button">Kopiuj link do produktu</button><span id="copyProductStatus" role="status" aria-live="polite"></span></div>
 
           <dl class="product-specs" id="productSpecs" hidden></dl>
-          <a class="product-information-link" href="/informacje#dostawa">Dostawa, zwroty i informacje o zakupie <span aria-hidden="true">↗</span></a>
-          <p class="product-payment-note">Płatność jest obsługiwana na bezpiecznej stronie Stripe. Ostateczna cena i koszt dostawy zostaną pokazane przed zakupem.</p>
+          <a class="product-information-link" href="/informacje#dostawa">Dostawa, zwroty i informacje o zakupie</a>
+          <p class="product-payment-note" id="productPaymentNote" role="status" aria-live="polite">Sprawdzam dostępność zakupów online.</p>
         </div>
       </section>
       <!--PRODUCT_NOSCRIPT-->
@@ -110,11 +112,11 @@
     <div class="dialog-backdrop" id="cartBackdrop" hidden>
       <aside class="cart-dialog" id="cartDialog" role="dialog" aria-modal="true" aria-labelledby="cartTitle" tabindex="-1">
         <div class="cart-heading">
-          <div><p class="eyebrow">RUDE GIFT PRINT <span>/</span> ZAMÓWIENIE</p><h2 id="cartTitle">Twoja torba</h2></div>
+          <div><p class="eyebrow">RUDE GIFT PRINT <span>/</span> ZAMÓWIENIE</p><h2 id="cartTitle">Twój koszyk</h2></div>
           <button class="icon-button" id="cartClose" type="button" aria-label="Zamknij koszyk">×</button>
         </div>
         <div class="cart-items" id="cartItems"></div>
-        <div class="cart-empty" id="cartEmpty"><p class="eyebrow">TWOJA TORBA <span>/</span> 00</p><h3>Jeszcze nic tu nie ma.</h3><p>Wróć do kolekcji i dodaj produkt, który Ci się podoba.</p><a class="text-link" id="cartEmptyShopLink" href="/sklep#catalog">Przeglądaj produkty <span aria-hidden="true">↗</span></a></div>
+        <div class="cart-empty" id="cartEmpty"><p class="eyebrow">KOSZYK <span>/</span> 00</p><h3>Twój koszyk jest pusty.</h3><p>Wróć do kolekcji i dodaj produkt, który Ci się podoba.</p><a class="text-link" id="cartEmptyShopLink" href="/sklep#catalog">Przeglądaj produkty</a></div>
         <section class="cart-delivery" id="cartDelivery" aria-labelledby="cartDeliveryTitle" hidden>
           <div class="cart-delivery-heading"><div><p class="eyebrow">DOSTAWA <span>/</span> WYBIERZ OPCJĘ</p><h3 id="cartDeliveryTitle">Gdzie wysłać zamówienie?</h3></div></div>
           <label class="cart-country-label" for="deliveryCountry">Kraj dostawy</label>
@@ -140,7 +142,7 @@
           <input id="checkoutPoliciesAccepted" type="checkbox" required>
           <span>Akceptuję <a href="/informacje#regulamin">regulamin sklepu</a> i potwierdzam zapoznanie się z <a href="/informacje#dostawa">zasadami dostawy</a> oraz <a href="/informacje#prywatnosc">informacją o prywatności</a>.</span>
         </label>
-        <button class="button button-dark cart-checkout" id="checkoutButton" type="button" disabled>Przejdź do płatności <span aria-hidden="true">↗</span></button>
+        <button class="button button-dark cart-checkout" id="checkoutButton" type="button" disabled>Przejdź do płatności</button>
         <p class="cart-readiness-note" id="cartReadinessNote" hidden></p>
         <p class="checkout-status" id="checkoutStatus" role="status" aria-live="polite"></p>
         <button class="cart-continue" id="cartContinue" type="button">Kontynuuj zakupy</button>

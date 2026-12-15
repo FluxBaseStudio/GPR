@@ -1934,6 +1934,7 @@ async function getProductDetails(productId, res) {
 }
 
 function publicStoreInfo() {
+  const readiness = checkoutReadiness();
   return {
     storeInfo,
     delivery: {
@@ -1944,7 +1945,11 @@ function publicStoreInfo() {
       inpostGeowidgetToken: process.env.INPOST_GEOWIDGET_TOKEN || '',
       optionsByCountry: Object.fromEntries(Object.keys(deliveryConfig.countries || {}).map((country) => [country, deliveryOptionsForCountry(country)])),
     },
-    readiness: checkoutReadiness(),
+    readiness: {
+      checkoutReady: readiness.checkoutReady,
+      legalInfoReady: readiness.legalInfoReady,
+      paidInvoiceEmailReady: readiness.paidInvoiceEmailReady,
+    },
   };
 }
 

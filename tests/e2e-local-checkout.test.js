@@ -160,10 +160,9 @@ test('support API rejects customer data until legal information is approved', { 
     }, 'Aplikacja z blokadą formularza nie uruchomiła się');
     const readiness = await ready.json();
     assert.equal(readiness.readiness.legalInfoReady, false);
-    assert.equal(readiness.readiness.customsExportReady, false);
-    assert.equal(readiness.readiness.dataHandlingReady, false);
-    assert.equal(readiness.readiness.backupConfigurationReady, false);
-    assert.equal(readiness.readiness.adminSecurityReady, false);
+    assert.equal(readiness.readiness.checkoutReady, false);
+    assert.deepEqual(Object.keys(readiness.readiness).sort(), ['checkoutReady', 'legalInfoReady', 'paidInvoiceEmailReady']);
+    assert.equal('adminSecurityReady' in readiness.readiness, false, 'Public readiness must not expose administrator security setup.');
     const adminSessionResponse = await fetch(baseUrl + '/api/admin/session');
     const adminSession = await adminSessionResponse.json();
     assert.equal(adminSession.mfaRequired, true);
@@ -575,8 +574,6 @@ test('isolated checkout, order management, support upload, and transactional ema
     appEnvironment.DATA_HANDLING_CONFIRMED = 'false';
     child = startApp();
     const withoutDataHandling = await readReadiness('Aplikacja nie uruchomiła się bez potwierdzenia retencji.');
-    assert.equal(withoutDataHandling.readiness.customsExportReady, true);
-    assert.equal(withoutDataHandling.readiness.dataHandlingReady, false);
     assert.equal(withoutDataHandling.readiness.checkoutReady, false, 'Checkout must remain blocked until retention and data processors are confirmed.');
 
     await stopChild(child);
@@ -584,8 +581,6 @@ test('isolated checkout, order management, support upload, and transactional ema
     appEnvironment.CUSTOMS_EXPORT_CONFIRMED = 'false';
     child = startApp();
     const withoutCustoms = await readReadiness('Aplikacja nie uruchomiła się bez potwierdzenia odprawy.');
-    assert.equal(withoutCustoms.readiness.customsExportReady, false);
-    assert.equal(withoutCustoms.readiness.dataHandlingReady, true);
     assert.equal(withoutCustoms.readiness.checkoutReady, false, 'Checkout must remain blocked until export procedures are confirmed.');
 
     await stopChild(child);
@@ -596,11 +591,8 @@ test('isolated checkout, order management, support upload, and transactional ema
     appEnvironment.DPD_PICKUP_API_KEY = '';
     child = startApp();
     const withoutPickupCredentials = await readReadiness('Aplikacja nie uruchomiła się bez danych API punktów odbioru.');
-    assert.equal(withoutPickupCredentials.readiness.inpostPickupReady, false);
-    assert.equal(withoutPickupCredentials.readiness.dpdPickupReady, false);
-    assert.equal(withoutPickupCredentials.readiness.pickupSelectionReady, false);
-    assert.equal(withoutPickupCredentials.readiness.deliveryReady, true, 'Missing pickup-point credentials must not disable courier delivery.');
     assert.equal(withoutPickupCredentials.readiness.checkoutReady, true, 'Missing pickup-point credentials must not block checkout when courier delivery is available.');
+    assert.deepEqual(Object.keys(withoutPickupCredentials.readiness).sort(), ['checkoutReady', 'legalInfoReady', 'paidInvoiceEmailReady']);
     const polandOptionsWithoutPickupKeys = withoutPickupCredentials.delivery.optionsByCountry.PL;
     assert.ok(polandOptionsWithoutPickupKeys.some((option) => option.id === 'dhl-ecommerce' && option.kind === 'courier'));
     assert.ok(polandOptionsWithoutPickupKeys.some((option) => option.id === 'dpd-courier' && option.kind === 'courier'));
@@ -626,10 +618,7 @@ test('isolated checkout, order management, support upload, and transactional ema
 
     const readiness = await readReadiness('Aplikacja testowa nie uruchomiła się');
     assert.equal(readiness.readiness.checkoutReady, true, JSON.stringify(readiness.readiness));
-    assert.equal(readiness.readiness.adminSecurityReady, true);
-    assert.equal(readiness.readiness.backupConfigurationReady, true);
-    assert.equal(readiness.readiness.customsExportReady, true);
-    assert.equal(readiness.readiness.dataHandlingReady, true);
+    assert.deepEqual(Object.keys(readiness.readiness).sort(), ['checkoutReady', 'legalInfoReady', 'paidInvoiceEmailReady']);
     assert.match(readiness.storeInfo.deliveryCountries, /33 kierunków europejskich/);
     assert.match(readiness.storeInfo.deliveryCountries, /DPD kurier \(30\)/);
     assert.match(readiness.storeInfo.deliveryMethods, /DHL eCommerce — dostawa ekonomiczna/);

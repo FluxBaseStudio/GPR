@@ -2240,6 +2240,17 @@ async function captureStripeOrder(sessionId, eventType, eventCreated) {
     fulfillmentHistory.push({ status: 'new', changedAt: new Date(createdSeconds * 1000).toISOString(), source: 'system' });
   }
   const now = new Date().toISOString();
+  const invoiceRequested = session.metadata?.invoice_requested === 'true';
+  const previousInvoice = existing?.invoice || {};
+  const invoiceIssueStatus = invoiceRequested
+    ? (paid
+      ? (['manual_pending', 'issued', 'sent'].includes(previousInvoice.issueStatus) ? previousInvoice.issueStatus : 'manual_pending')
+      : 'awaiting_payment')
+    : '';
+  const invoiceHistory = invoiceRequested && Array.isArray(previousInvoice.history) ? [...previousInvoice.history] : [];
+  if (invoiceRequested && invoiceIssueStatus && previousInvoice.issueStatus !== invoiceIssueStatus) {
+    invoiceHistory.push({ status: invoiceIssueStatus, changedAt: now, source: 'webhook' });
+  }
   const policyAcceptanceAt = session.metadata?.policies_accepted_at || '';
   const validPolicyAcceptanceAt = typeof policyAcceptanceAt === 'string' && !Number.isNaN(Date.parse(policyAcceptanceAt))
     ? new Date(policyAcceptanceAt).toISOString()
@@ -2271,10 +2282,11 @@ async function captureStripeOrder(sessionId, eventType, eventCreated) {
       ? { acceptedAt: validPolicyAcceptanceAt, version: String(session.metadata?.policies_version || '').slice(0, 40) }
       : null,
     invoice: {
-      requested: session.metadata?.invoice_requested === 'true',
+      requested: invoiceRequested,
       type: ['individual', 'company'].includes(session.metadata?.invoice_type) ? session.metadata.invoice_type : '',
       id: typeof session.invoice === 'string' ? session.invoice : session.invoice?.id || '',
-      issueStatus: session.metadata?.invoice_requested === 'true' ? (paid ? 'manual_pending' : 'awaiting_payment') : '',
+      issueStatus: invoiceIssueStatus,
+      history: invoiceHistory,
       businessName: ((typeof customerDetails.business_name === 'string' && customerDetails.business_name.trim())
         ? customerDetails.business_name
         : session.metadata?.invoice_business_name || '').slice(0, 180),
@@ -2405,6 +2417,13 @@ async function updateAdminOrder(req, orderId, res) {
   if (!ORDER_STATUSES.has(status)) {
     throw new HttpError(400, 'Wybierz prawidłowy status zamówienia.', 'invalid_order_status');
   }
+  const hasInvoiceIssueStatus = Object.hasOwn(body || {}, 'invoiceIssueStatus');
+  const invoiceIssueStatus = hasInvoiceIssueStatus && typeof body.invoiceIssueStatus === 'string'
+    ? body.invoiceIssueStatus
+    : '';
+  if (hasInvoiceIssueStatus && !['manual_pending', 'issued', 'sent'].includes(invoiceIssueStatus)) {
+    throw new HttpError(400, 'Wybierz prawidłowy status faktury.', 'invalid_invoice_status');
+  }
   let trackingNumber = '';
   if (Object.hasOwn(body || {}, 'trackingNumber')) {
     if (typeof body.trackingNumber !== 'string') {
@@ -2418,6 +2437,12 @@ async function updateAdminOrder(req, orderId, res) {
   const orders = readOrders();
   const order = orders.find((item) => item.id === orderId);
   if (!order) throw new HttpError(404, 'Nie znaleziono zamówienia.', 'order_not_found');
+  if (hasInvoiceIssueStatus && order.invoice?.requested !== true) {
+    throw new HttpError(409, 'To zamówienie nie zawiera prośby o fakturę.', 'invoice_not_requested');
+  }
+  if (hasInvoiceIssueStatus && !isPaidOrder(order)) {
+    throw new HttpError(409, 'Fakturę można obsłużyć dopiero po opłaceniu zamówienia.', 'invoice_order_not_paid');
+  }
   if (!['paid', 'no_payment_required'].includes(order.paymentStatus) && ['processing', 'packed', 'shipped', 'delivered'].includes(status)) {
     throw new HttpError(409, 'Nie można realizować zamówienia przed potwierdzeniem płatności.', 'order_not_paid');
   }
@@ -2425,8 +2450,15 @@ async function updateAdminOrder(req, orderId, res) {
   const statusChanged = previousStatus !== status;
   const previousTrackingNumber = typeof order.trackingNumber === 'string' ? order.trackingNumber : '';
   const trackingNumberChanged = Object.hasOwn(body || {}, 'trackingNumber') && previousTrackingNumber !== trackingNumber;
+  const invoiceIssueStatusChanged = hasInvoiceIssueStatus && order.invoice.issueStatus !== invoiceIssueStatus;
   if (trackingNumberChanged) order.trackingNumber = trackingNumber;
-  if (statusChanged || trackingNumberChanged) {
+  if (invoiceIssueStatusChanged) {
+    order.invoice.issueStatus = invoiceIssueStatus;
+    order.invoice.updatedAt = new Date().toISOString();
+    order.invoice.history = Array.isArray(order.invoice.history) ? order.invoice.history : [];
+    order.invoice.history.push({ status: invoiceIssueStatus, changedAt: order.invoice.updatedAt, source: 'admin' });
+  }
+  if (statusChanged || trackingNumberChanged || invoiceIssueStatusChanged) {
     order.fulfillmentStatus = status;
     order.updatedAt = new Date().toISOString();
   }
@@ -2445,7 +2477,7 @@ async function updateAdminOrder(req, orderId, res) {
     emailQueued = queueOrderEmail(order, 'tracking_updated', `tracking:${order.id}:${order.updatedAt}`);
     if (emailQueued) emailKind = 'tracking_updated';
   }
-  sendJson(res, 200, { order, emailQueued, emailKind, trackingNumberChanged });
+  sendJson(res, 200, { order, emailQueued, emailKind, trackingNumberChanged, invoiceIssueStatusChanged });
 }
 
 async function handleWebhook(req, res) {

@@ -605,6 +605,7 @@ function createOrderCard(order) {
   }
   if (order.invoice?.requested) {
     const invoiceDetails = [
+      order.invoice.type === 'company' ? 'Nabywca: firma' : order.invoice.type === 'individual' ? 'Nabywca: osoba prywatna' : '',
       order.invoice.businessName ? `Firma: ${order.invoice.businessName}` : '',
       ...(Array.isArray(order.invoice.taxIds) ? order.invoice.taxIds.map((taxId) => `${taxId.type}: ${taxId.value}`) : []),
       order.invoice.id ? `Numer Stripe: ${order.invoice.id}` : '',

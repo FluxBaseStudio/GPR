@@ -302,11 +302,11 @@ test('isolated checkout, order management, support upload, and transactional ema
       metadata: metadataBySession.get(sessionId) || {},
       customer_details: {
         name: 'Jan Kowalski',
-        business_name: 'Rude Test sp. z o.o.',
+        business_name: '',
         email: 'buyer@example.test',
         phone: '+48111222333',
         address: { line1: 'Testowa 1', city: 'Łódź', postal_code: '90-001', country: 'PL' },
-        tax_ids: [{ type: 'pl_nip', value: '1234567890' }],
+        tax_ids: [],
       },
       shipping_details: {
         name: 'Jan Kowalski',
@@ -750,6 +750,17 @@ test('isolated checkout, order management, support upload, and transactional ema
       items: [{ priceId: 'price_1UluxmR5UEDuXAA6Z3snx464', productId: 'prod_e2e', variant: '3XL', quantity: 1 }],
     });
     assert.equal((await expectJson(underpricedVariantCheckout, 400)).error, 'product_unavailable');
+    const invoiceMissingCompanyDetails = await request('POST', '/api/checkout', {
+      acceptedPolicies: true,
+      invoiceRequested: true,
+      invoiceType: 'company',
+      invoiceBusinessName: '   ',
+      invoiceTaxId: '',
+      deliveryCountry: 'PL',
+      deliveryMethodId: 'dhl-ecommerce',
+      items: [{ priceId: 'price_e2e', productId: 'prod_e2e', variant: 'M', quantity: 1 }],
+    });
+    assert.equal((await expectJson(invoiceMissingCompanyDetails, 400)).error, 'invalid_invoice_details');
     assert.equal(checkoutCounter, 0, 'Invalid requests must not create Stripe Checkout sessions.');
 
     const checkoutAttemptKey = 'abcdef0123456789abcdef0123456789';
@@ -759,6 +770,9 @@ test('isolated checkout, order management, support upload, and transactional ema
       deliveryMethodId: 'dhl-ecommerce',
       pickupPoint: null,
       invoiceRequested: true,
+      invoiceType: 'company',
+      invoiceBusinessName: 'Rude Test sp. z o.o.',
+      invoiceTaxId: '1234567890',
       items: [{ priceId: 'price_e2e', productId: 'prod_e2e', variant: 'M', quantity: 11 }],
     };
     const checkoutResponse = await request('POST', '/api/checkout', checkoutPayload, undefined, undefined, { 'Idempotency-Key': checkoutAttemptKey });
@@ -781,6 +795,9 @@ test('isolated checkout, order management, support upload, and transactional ema
     assert.equal(capturedCheckoutForm.get('invoice_creation[enabled]'), null, 'Requested invoices must not be generated automatically by Stripe.');
     assert.equal(capturedCheckoutForm.get('payment_method_collection'), null, 'Payment mode uses Stripe Checkout’s immediate payment flow by default.');
     assert.equal(capturedMetadata.policies_accepted, 'true');
+    assert.equal(capturedMetadata.invoice_type, 'company');
+    assert.equal(capturedMetadata.invoice_business_name, 'Rude Test sp. z o.o.');
+    assert.equal(capturedMetadata.invoice_tax_id, '1234567890');
     assert.equal(capturedMetadata.item_0_variant, 'M');
     assert.equal(capturedMetadata.pickup_point_id, undefined);
     const dhlCheckoutResponse = await request('POST', '/api/checkout', {
@@ -859,10 +876,11 @@ test('isolated checkout, order management, support upload, and transactional ema
     assert.equal(orders.orders[0].items[0].quantity, 11);
     assert.equal(orders.orders[0].items[0].variant, 'M');
     assert.equal(orders.orders[0].invoice.requested, true);
+    assert.equal(orders.orders[0].invoice.type, 'company');
     assert.equal(orders.orders[0].invoice.issueStatus, 'manual_pending');
     assert.equal(orders.orders[0].invoice.id, '');
     assert.equal(orders.orders[0].invoice.businessName, 'Rude Test sp. z o.o.');
-    assert.deepEqual(orders.orders[0].invoice.taxIds, [{ type: 'pl_nip', value: '1234567890' }]);
+    assert.deepEqual(orders.orders[0].invoice.taxIds, [{ type: 'numer identyfikacji podatkowej', value: '1234567890' }]);
 
     await waitFor(() => smtpMessages.length === 1, 'First local email did not reach SMTP DATA.');
 

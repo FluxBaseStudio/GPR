@@ -1987,6 +1987,22 @@ async function createCheckout(req, res) {
     throw new HttpError(400, 'Przed płatnością zaakceptuj regulamin i potwierdź zapoznanie się z informacjami o zakupie.', 'policies_not_accepted');
   }
   const invoiceRequested = body?.invoiceRequested === true;
+  const invoiceType = invoiceRequested && ['individual', 'company'].includes(body?.invoiceType) ? body.invoiceType : '';
+  const invoiceBusinessName = typeof body?.invoiceBusinessName === 'string'
+    ? body.invoiceBusinessName.trim().replace(/\s+/g, ' ')
+    : '';
+  const invoiceTaxId = typeof body?.invoiceTaxId === 'string'
+    ? body.invoiceTaxId.trim().replace(/\s+/g, ' ')
+    : '';
+  if (invoiceRequested && !invoiceType) {
+    throw new HttpError(400, 'Wybierz, czy faktura ma być wystawiona dla osoby prywatnej, czy firmy.', 'invalid_invoice_details');
+  }
+  if (invoiceRequested && invoiceType === 'company' && (
+    invoiceBusinessName.length < 2 || invoiceBusinessName.length > 180 || /[\u0000-\u001f\u007f]/.test(invoiceBusinessName) ||
+    invoiceTaxId.length < 3 || invoiceTaxId.length > 80 || !/^[\p{L}\p{N}][\p{L}\p{N} .\/-]*$/u.test(invoiceTaxId)
+  )) {
+    throw new HttpError(400, 'Podaj pełną nazwę firmy oraz poprawny numer NIP lub inny numer identyfikacji podatkowej.', 'invalid_invoice_details');
+  }
   if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 20) {
     throw new HttpError(400, 'Koszyk musi zawierać od 1 do 20 produktów.', 'invalid_cart');
   }
@@ -2078,6 +2094,11 @@ async function createCheckout(req, res) {
   form.set('metadata[policies_accepted_at]', new Date().toISOString());
   form.set('metadata[policies_version]', String(storeInfo.lastUpdated || '').slice(0, 40));
   form.set('metadata[invoice_requested]', invoiceRequested ? 'true' : 'false');
+  if (invoiceRequested) form.set('metadata[invoice_type]', invoiceType);
+  if (invoiceRequested && invoiceType === 'company') {
+    form.set('metadata[invoice_business_name]', invoiceBusinessName);
+    form.set('metadata[invoice_tax_id]', invoiceTaxId);
+  }
   form.set('metadata[delivery_method_id]', deliveryOption.id);
   form.set('metadata[delivery_method_name]', deliveryOption.label.slice(0, 100));
   form.set('metadata[delivery_country]', deliveryCountry);
@@ -2251,15 +2272,18 @@ async function captureStripeOrder(sessionId, eventType, eventCreated) {
       : null,
     invoice: {
       requested: session.metadata?.invoice_requested === 'true',
+      type: ['individual', 'company'].includes(session.metadata?.invoice_type) ? session.metadata.invoice_type : '',
       id: typeof session.invoice === 'string' ? session.invoice : session.invoice?.id || '',
       issueStatus: session.metadata?.invoice_requested === 'true' ? (paid ? 'manual_pending' : 'awaiting_payment') : '',
-      businessName: typeof customerDetails.business_name === 'string' ? customerDetails.business_name.slice(0, 180) : '',
-      taxIds: Array.isArray(customerDetails.tax_ids)
+      businessName: ((typeof customerDetails.business_name === 'string' && customerDetails.business_name.trim())
+        ? customerDetails.business_name
+        : session.metadata?.invoice_business_name || '').slice(0, 180),
+      taxIds: Array.isArray(customerDetails.tax_ids) && customerDetails.tax_ids.length
         ? customerDetails.tax_ids.slice(0, 5).map((taxId) => ({
           type: String(taxId.type || '').slice(0, 40),
           value: String(taxId.value || '').slice(0, 100),
         }))
-        : [],
+        : (session.metadata?.invoice_tax_id ? [{ type: 'numer identyfikacji podatkowej', value: String(session.metadata.invoice_tax_id).slice(0, 100) }] : []),
     },
     customer: {
       name: shippingDetails.name || customerDetails.name || '',

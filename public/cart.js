@@ -35,6 +35,11 @@
   const totalElement = document.getElementById('cartTotal');
   const invoiceWrap = document.getElementById('invoiceRequestWrap');
   const invoiceCheckbox = document.getElementById('invoiceRequested');
+  const invoiceDetails = document.getElementById('invoiceDetails');
+  const invoiceCustomerType = document.getElementById('invoiceCustomerType');
+  const invoiceCompanyFields = document.getElementById('invoiceCompanyFields');
+  const invoiceBusinessName = document.getElementById('invoiceBusinessName');
+  const invoiceTaxId = document.getElementById('invoiceTaxId');
   const initialDeliverySelection = readDeliverySelection();
   const state = {
     items: readCart(),
@@ -329,6 +334,11 @@
     if (policyWrap) policyWrap.hidden = state.items.length === 0;
     if (invoiceWrap) invoiceWrap.hidden = state.items.length === 0;
     if (invoiceCheckbox) invoiceCheckbox.checked = state.invoiceRequested;
+    const invoiceIsCompany = invoiceCustomerType?.value === 'company';
+    if (invoiceDetails) invoiceDetails.hidden = !state.invoiceRequested || state.items.length === 0;
+    if (invoiceCompanyFields) invoiceCompanyFields.hidden = !state.invoiceRequested || !invoiceIsCompany;
+    if (invoiceBusinessName) invoiceBusinessName.required = state.invoiceRequested && invoiceIsCompany;
+    if (invoiceTaxId) invoiceTaxId.required = state.invoiceRequested && invoiceIsCompany;
     const invoiceAvailability = document.getElementById('invoiceAvailability');
     if (invoiceAvailability) invoiceAvailability.textContent = '';
     renderDelivery();
@@ -408,7 +418,11 @@
     const selectedPickupUnavailable = selectedDelivery?.kind === 'pickup' && !selectedDelivery.pointSelectionReady;
     const selectedPickupMissing = selectedDelivery?.kind === 'pickup' && !state.delivery.pickupPoint;
     const amountTooLarge = checkoutAmountExceeded(Number.isSafeInteger(selectedDelivery?.amount) ? selectedDelivery.amount : 0);
-    checkoutButton.disabled = !state.items.length || !state.checkoutReady || mixedCurrencies || deliveryCurrencyMismatch || !selectedDelivery || selectedPickupUnavailable || selectedPickupMissing || amountTooLarge || !policiesAccepted?.checked || state.busy;
+    const invoiceDataMissing = state.invoiceRequested && (
+      !['individual', 'company'].includes(invoiceCustomerType?.value) ||
+      (invoiceIsCompany && (!invoiceBusinessName?.value.trim() || !invoiceTaxId?.value.trim()))
+    );
+    checkoutButton.disabled = !state.items.length || !state.checkoutReady || mixedCurrencies || deliveryCurrencyMismatch || !selectedDelivery || selectedPickupUnavailable || selectedPickupMissing || amountTooLarge || invoiceDataMissing || !policiesAccepted?.checked || state.busy;
     if (!state.items.length) checkoutButton.textContent = 'Koszyk jest pusty';
     else if (state.busy) checkoutButton.textContent = 'Przygotowuję płatność…';
     else if (!state.checkoutReady) checkoutButton.textContent = 'Zakupy online niedostępne';
@@ -418,6 +432,7 @@
     else if (selectedPickupMissing) checkoutButton.textContent = 'Wybierz punkt odbioru';
     else if (!selectedDelivery) checkoutButton.textContent = 'Wybierz metodę dostawy';
     else if (amountTooLarge) checkoutButton.textContent = 'Zmniejsz liczbę sztuk';
+    else if (invoiceDataMissing) checkoutButton.textContent = 'Uzupełnij dane do faktury';
     else if (!policiesAccepted?.checked) checkoutButton.textContent = 'Potwierdź regulamin';
     else checkoutButton.textContent = 'Przejdź do płatności';
     checkoutButton.classList.toggle('is-unavailable', state.items.length > 0 && !state.checkoutReady);
@@ -834,6 +849,9 @@
     const checkoutPayload = {
       acceptedPolicies: policiesAccepted.checked,
       invoiceRequested: state.invoiceRequested,
+      invoiceType: state.invoiceRequested ? invoiceCustomerType?.value : undefined,
+      invoiceBusinessName: state.invoiceRequested && invoiceCustomerType?.value === 'company' ? invoiceBusinessName?.value.trim() : undefined,
+      invoiceTaxId: state.invoiceRequested && invoiceCustomerType?.value === 'company' ? invoiceTaxId?.value.trim() : undefined,
       deliveryCountry: state.delivery.country,
       deliveryMethodId: state.delivery.methodId,
       pickupPoint: state.delivery.pickupPoint || null,
@@ -872,9 +890,26 @@
   invoiceCheckbox?.addEventListener('change', () => {
     state.invoiceRequested = invoiceCheckbox.checked;
     try { localStorage.setItem(invoiceStorageKey, String(state.invoiceRequested)); } catch {}
+    if (!state.invoiceRequested) {
+      if (invoiceCustomerType) invoiceCustomerType.value = 'individual';
+      if (invoiceBusinessName) invoiceBusinessName.value = '';
+      if (invoiceTaxId) invoiceTaxId.value = '';
+    }
     state.notice = '';
     renderCart();
   });
+  invoiceCustomerType?.addEventListener('change', () => {
+    if (invoiceCustomerType.value !== 'company') {
+      if (invoiceBusinessName) invoiceBusinessName.value = '';
+      if (invoiceTaxId) invoiceTaxId.value = '';
+    }
+    state.notice = '';
+    renderCart();
+  });
+  [invoiceBusinessName, invoiceTaxId].forEach((input) => input?.addEventListener('input', () => {
+    state.notice = '';
+    renderCart();
+  }));
   document.getElementById('cartClose')?.addEventListener('click', closeCart);
   document.getElementById('cartContinue')?.addEventListener('click', closeCart);
   document.getElementById('cartEmptyShopLink')?.addEventListener('click', closeCart);

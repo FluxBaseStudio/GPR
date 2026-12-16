@@ -130,8 +130,25 @@
         </section>
         <label class="cart-invoice-option" id="invoiceRequestWrap" for="invoiceRequested" hidden>
           <input id="invoiceRequested" type="checkbox">
-          <span><strong>Chcę fakturę</strong><small>Płatność za zamówienie jest wymagana od razu. Na stronie Stripe podaj imię i nazwisko, pełny adres do faktury oraz - jeśli dotyczy - nazwę firmy i NIP. Po opłaceniu pracownik wystawi i wyśle fakturę na adres e-mail z zamówienia.</small><small id="invoiceAvailability"></small></span>
+          <span><strong>Chcę fakturę</strong><small>Zamówienie opłacasz od razu przez Stripe. Fakturę po opłaceniu wystawi i wyśle pracownik na adres e-mail z zamówienia.</small><small id="invoiceAvailability"></small></span>
         </label>
+        <div class="invoice-details-form" id="invoiceDetails" hidden>
+          <label class="invoice-details-field" for="invoiceCustomerType"><strong>Faktura dla</strong>
+            <select id="invoiceCustomerType">
+              <option value="individual">Osoby prywatnej</option>
+              <option value="company">Firmy</option>
+            </select>
+          </label>
+          <div class="invoice-company-fields" id="invoiceCompanyFields" hidden>
+            <label class="invoice-details-field" for="invoiceBusinessName"><strong>Pełna nazwa firmy</strong>
+              <input id="invoiceBusinessName" type="text" autocomplete="organization" maxlength="180" placeholder="Nazwa z danych firmy">
+            </label>
+            <label class="invoice-details-field" for="invoiceTaxId"><strong>NIP / numer identyfikacji podatkowej</strong>
+              <input id="invoiceTaxId" type="text" autocomplete="off" maxlength="80" placeholder="Numer identyfikacji podatkowej">
+            </label>
+          </div>
+          <p class="invoice-details-note" id="invoiceDetailsNote">W Stripe podaj imię i nazwisko, adres do faktury oraz adres e-mail. Przy fakturze firmowej uzupełnij także nazwę firmy i NIP powyżej.</p>
+        </div>
         <div class="cart-summary" id="cartSummary">
           <div><span>Produkty</span><strong id="cartSubtotal">0,00 zł</strong></div>
           <div id="cartDeliveryTotalRow" hidden><span id="cartDeliveryTotalLabel">Dostawa</span><strong id="cartDeliveryTotal">—</strong></div>

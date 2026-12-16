@@ -1041,6 +1041,13 @@ body[data-page="shop"], body[data-page="product"] { background: #faf9f6; }
 .cart-invoice-option span { display: grid; gap: 5px; }
 .cart-invoice-option strong { color: #35332d; font-size: 10px; }
 .cart-invoice-option small { color: #77736b; font-size: 9px; line-height: 1.55; }
+.invoice-details-form { display: grid; gap: 10px; margin: 0 0 14px; border: 1px solid #e5e1d9; padding: 13px; background: #fff; }
+.invoice-details-form[hidden], .invoice-company-fields[hidden] { display: none; }
+.invoice-details-field { display: grid; gap: 6px; color: #55534d; font-size: 10px; font-weight: 700; }
+.invoice-details-field input, .invoice-details-field select { min-width: 0; min-height: 42px; border: 1px solid #d5d2ca; padding: 10px 12px; background: #fff; color: #262620; font: inherit; font-size: 13px; font-weight: 400; }
+.invoice-details-field input:focus-visible, .invoice-details-field select:focus-visible { outline: 2px solid #bd563e; outline-offset: 2px; }
+.invoice-company-fields { display: grid; gap: 10px; }
+.invoice-details-note { margin: 0; color: #77736b; font-size: 9px; line-height: 1.55; }
 @media (max-width: 620px) {
   .admin-support-toolbar { align-items: start; flex-direction: column; gap: 14px; }
   .admin-support-toolbar h2 { font-size: 28px; }

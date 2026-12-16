@@ -6,7 +6,8 @@ Stan po wdrożeniu produkcyjnym: 16 grudnia 2026 r. To zapis wykonanych kontroli
 
 - Commit `6d874d0f4905aeb8542e2674dddb9a82c7db07cc` został wdrożony na Vercel jako produkcyjny (`dpl_FXvE9VGJmU36c497PpvjFJPnzyU9`, `READY`). Aliasy produkcyjne: `https://rude-gp.pl`, `https://www.rude-gp.pl` i `https://gpr-three.vercel.app`.
 - Strona główna, `GET /api/store-info`, `GET /api/products`, `/admin` i `/informacje` odpowiedziały kodem HTTP 200. Produkcyjne API podaje `checkoutReady=true`, 29 kierunków dostawy i wyłącznie metodę DHL eCommerce. Katalog zawiera 23 produkty i 117 aktywnych stawek w PLN; najniższa widoczna cena to 10,00 zł.
-- Bezpieczny POST pustym koszykiem do `/api/checkout` odpowiedział `400 policies_not_accepted`. Żądanie przeszło bramki konfiguracji i zatrzymało się na wymaganej zgodzie; nie utworzono sesji Stripe, zamówienia ani obciążenia karty. Nie wykonano prawdziwego zakupu.
+- Bezpieczny POST produkcyjny z metodą DHL i błędną pozycją koszyka odpowiedział `400 invalid_price`, po walidacji dostawy i przed połączeniem ze Stripe. Taki sam POST z DPD odpowiedział `400 invalid_delivery_option`. Nie utworzono sesji Checkout, zamówienia ani obciążenia karty.
+- `GET /api/admin/session` odpowiedział HTTP 200: konto, MFA i bezpieczne HTTPS są skonfigurowane; sesja pozostała niezalogowana.
 - Niepodpisany POST `{}` do `/api/stripe/webhook` odpowiedział `400 invalid_signature`. Endpoint odrzuca żądania bez poprawnego podpisu; podpisanego zdarzenia produkcyjnego nie wysyłano.
 - Dwa testy end-to-end repozytorium przeszły lokalnie z atrapami Stripe, przewoźników i SMTP, w tym pełny checkout z natychmiastową płatnością oraz ręczną fakturą. Testy nie obciążały karty ani nie wysyłały zewnętrznych wiadomości.
 - DHL eCommerce jest jedyną aktywną metodą dostawy. DPD i InPost — kurierzy i punkty odbioru — są tymczasowo wyłączone. Brak ich kluczy nie blokuje checkoutu. Lista krajów w koszyku zawiera wyłącznie 29 kierunków z aktywną stawką DHL.

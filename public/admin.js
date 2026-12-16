@@ -70,6 +70,12 @@ const paymentLabels = {
   failed: 'Płatność nieudana',
   expired: 'Sesja wygasła',
 };
+const invoiceIssueLabels = {
+  awaiting_payment: 'Oczekuje na płatność',
+  manual_pending: 'Do ręcznego wystawienia i wysłania',
+  issued: 'Wystawiona, oczekuje na wysłanie',
+  sent: 'Wystawiona i wysłana przez pracownika',
+};
 
 function setPanel({ setup = false, login = false, app = false } = {}) {
   setupPanel.hidden = !setup;
@@ -610,8 +616,9 @@ function createOrderCard(order) {
       ...(Array.isArray(order.invoice.taxIds) ? order.invoice.taxIds.map((taxId) => `${taxId.type}: ${taxId.value}`) : []),
       order.invoice.id ? `Numer Stripe: ${order.invoice.id}` : '',
     ].filter(Boolean).join(' · ');
-    const invoiceStatus = paid ? 'do ręcznego wystawienia i wysłania' : 'do obsługi po opłaceniu';
+    const invoiceStatus = invoiceIssueLabels[order.invoice.issueStatus] || (paid ? invoiceIssueLabels.manual_pending : invoiceIssueLabels.awaiting_payment);
     customerBlock.append(makeElement('small', 'admin-invoice-details', `Faktura: ${invoiceStatus}${invoiceDetails ? ` · ${invoiceDetails}` : ''}`));
+    customerBlock.append(makeElement('small', 'admin-invoice-details', 'Fakturę wystawia i wysyła pracownik poza sklepem.'));
     const billingAddress = makeAddress({ shippingAddress: order.billingAddress });
     if (billingAddress !== 'Brak adresu dostawy w sesji Stripe') {
       customerBlock.append(makeElement('small', 'admin-invoice-details', `Adres do faktury: ${billingAddress}`));
@@ -685,6 +692,24 @@ function createOrderCard(order) {
   statusSelect.value = order.fulfillmentStatus === 'waiting' ? 'waiting' : (order.fulfillmentStatus || 'new');
   statusSelect.disabled = !paid;
   statusLabel.append(statusSelect);
+  let invoiceStatusSelect = null;
+  if (order.invoice?.requested) {
+    const invoiceStatusLabel = makeElement('label', 'admin-invoice-status-field', 'Status faktury');
+    invoiceStatusSelect = document.createElement('select');
+    invoiceStatusSelect.setAttribute('aria-label', `Status faktury zamówienia ${order.id}`);
+    const currentInvoiceStatus = order.invoice.issueStatus || (paid ? 'manual_pending' : 'awaiting_payment');
+    const invoiceStatuses = paid ? ['manual_pending', 'issued', 'sent'] : ['awaiting_payment'];
+    invoiceStatuses.forEach((invoiceStatus) => {
+      const option = document.createElement('option');
+      option.value = invoiceStatus;
+      option.textContent = invoiceIssueLabels[invoiceStatus];
+      invoiceStatusSelect.append(option);
+    });
+    invoiceStatusSelect.value = invoiceStatuses.includes(currentInvoiceStatus) ? currentInvoiceStatus : invoiceStatuses[0];
+    invoiceStatusSelect.disabled = !paid;
+    invoiceStatusLabel.append(invoiceStatusSelect);
+    controls.append(invoiceStatusLabel);
+  }
   const trackingLabel = makeElement('label', 'admin-tracking-field', 'Numer przesyłki');
   const trackingInput = document.createElement('input');
   trackingInput.type = 'text';
@@ -707,7 +732,7 @@ function createOrderCard(order) {
   controls.append(statusLabel, trackingLabel, cancellationNote, saveButton);
   controls.addEventListener('submit', (event) => {
     event.preventDefault();
-    saveOrderStatus(order.id, statusSelect.value, trackingInput.value, saveButton);
+    saveOrderStatus(order.id, statusSelect.value, trackingInput.value, invoiceStatusSelect?.value, saveButton);
   });
 
   const history = Array.isArray(order.fulfillmentHistory) ? order.fulfillmentHistory : [];
@@ -775,13 +800,15 @@ async function loadOrders({ silent = false } = {}) {
   }
 }
 
-async function saveOrderStatus(orderId, status, trackingNumber, button) {
+async function saveOrderStatus(orderId, status, trackingNumber, invoiceIssueStatus, button) {
   button.disabled = true;
   try {
+    const update = { status, trackingNumber };
+    if (invoiceIssueStatus) update.invoiceIssueStatus = invoiceIssueStatus;
     const response = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ status, trackingNumber }),
+      body: JSON.stringify(update),
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.message || 'Nie udało się zapisać statusu.');
@@ -790,11 +817,15 @@ async function saveOrderStatus(orderId, status, trackingNumber, button) {
       emailNotifications: payload.emailQueued ? [{ kind: payload.emailKind || 'status_changed', status: 'pending' }] : order.emailNotifications,
     } : order);
     applyOrderFilters();
-    adminNotice.textContent = payload.emailQueued
-      ? payload.emailKind === 'tracking_updated'
-        ? 'Zapisano numer przesyłki. E-mail do klienta czeka na wysyłkę.'
-        : 'Zapisano etap. E-mail do klienta czeka na wysyłkę.'
-      : 'Zapisano status zamówienia.';
+    const notices = [];
+    if (payload.invoiceIssueStatusChanged) notices.push('Zapisano status faktury; dokument wysyła pracownik poza sklepem.');
+    if (payload.emailQueued) {
+      notices.push(payload.emailKind === 'tracking_updated'
+        ? 'E-mail o numerze przesyłki czeka na wysyłkę.'
+        : 'E-mail o etapie zamówienia czeka na wysyłkę.');
+    }
+    adminNotice.textContent = notices.join(' ')
+      || (payload.trackingNumberChanged ? 'Zapisano numer przesyłki.' : 'Zapisano status zamówienia.');
     adminNotice.hidden = false;
   } catch (error) {
     adminNotice.textContent = error.message || 'Nie udało się zapisać statusu.';

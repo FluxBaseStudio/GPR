@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 34643)
-Total output lines: 3036
-
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmodSync, createReadStream, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -1350,7 +1347,396 @@ async function uploadAdminHomepageImage(req, res) {
   }
 
   const extension = detectedType === 'jpeg' ? 'jpg' : detectedType;
-  const filename = `${randomBytes(16).toString('hex')}.${exte…4643 tokens truncated…tedAt || '');
+  const filename = `${randomBytes(16).toString('hex')}.${extension}`;
+  if (IS_VERCEL) {
+    await putPrivateBlob(`media/${filename}`, bytes, `image/${detectedType === 'jpeg' ? 'jpeg' : detectedType}`);
+  } else {
+    mkdirSync(HOMEPAGE_MEDIA_DIR, { recursive: true, mode: 0o700 });
+    chmodSync(HOMEPAGE_MEDIA_DIR, 0o700);
+    writeFileSync(join(HOMEPAGE_MEDIA_DIR, filename), bytes, { flag: 'wx', mode: 0o600 });
+  }
+  sendJson(res, 201, { image: `/media/${filename}` });
+}
+
+function upsertOrder(order) {
+  const orders = readOrders();
+  const index = orders.findIndex((existing) => existing.id === order.id);
+  if (index === -1) orders.unshift(order);
+  else orders[index] = { ...orders[index], ...order };
+  writeOrders(orders);
+  return index === -1 ? order : orders[index];
+}
+
+function productIsInCatalog(product) {
+  const department = product?.metadata?.department;
+  const category = product?.metadata?.category;
+  const departmentIsValid = category === 'accessories'
+    ? department === 'all'
+    : DEPARTMENTS.has(department) && department !== 'all';
+  return Boolean(
+    product?.active &&
+    departmentIsValid &&
+    CATEGORIES.has(category),
+  );
+}
+
+function safeStripeImages(images) {
+  if (!Array.isArray(images)) return [];
+  return images.flatMap((value) => {
+    if (typeof value !== 'string') return [];
+    try {
+      const image = new URL(value);
+      return image.protocol === 'https:' ? [image.href] : [];
+    } catch {
+      return [];
+    }
+  }).slice(0, 8);
+}
+
+function mapStripeProduct(product) {
+  const price = product.default_price && typeof product.default_price === 'object'
+    ? product.default_price
+    : null;
+  const images = safeStripeImages(product.images);
+  const priceActive = Boolean(price && isStorePrice(price));
+  return {
+    id: product.id,
+    name: product.metadata?.display_name || product.name,
+    description: product.description || '',
+    images,
+    imageUrl: images[0] || null,
+    department: product.metadata?.department,
+    category: product.metadata?.category,
+    details: ['material', 'fit', 'care', 'size_guide', 'origin'].reduce((details, key) => {
+      const value = product.metadata?.[key];
+      if (typeof value === 'string' && value.trim()) details[key] = value.trim().slice(0, 500);
+      return details;
+    }, {}),
+    priceId: priceActive ? price.id : null,
+    amount: priceActive ? price.unit_amount : null,
+    currency: priceActive ? price.currency : null,
+    priceActive,
+  };
+}
+
+async function listProducts(url) {
+  const department = url.searchParams.get('department') || '';
+  const category = url.searchParams.get('category') || '';
+  const searchTerm = (url.searchParams.get('q') || '').trim();
+  if (department && !DEPARTMENTS.has(department)) throw new HttpError(400, 'Nieprawidłowy dział.', 'invalid_department');
+  if (category && !CATEGORIES.has(category)) throw new HttpError(400, 'Nieprawidłowa kategoria.', 'invalid_category');
+  if (searchTerm.length > 80 || /[\u0000-\u001f\u007f]/.test(searchTerm)) {
+    throw new HttpError(400, 'Wyszukiwana fraza jest za długa lub nieprawidłowa.', 'invalid_search');
+  }
+  const normalizedSearch = searchTerm.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('pl-PL');
+  const requestedLimit = Number.parseInt(url.searchParams.get('limit') || '24', 10);
+  const limit = Number.isFinite(requestedLimit) ? Math.max(1, Math.min(requestedLimit, 48)) : 24;
+  let stripeCursor = url.searchParams.get('cursor') || '';
+  if (stripeCursor && !/^prod_[A-Za-z0-9]+$/.test(stripeCursor)) {
+    throw new HttpError(400, 'Nieprawidłowy wskaźnik katalogu.', 'invalid_cursor');
+  }
+  const products = [];
+  let hasMore = false;
+  let pagesScanned = 0;
+  const maxPages = 5;
+
+  while (products.length < limit && pagesScanned < maxPages) {
+    const params = new URLSearchParams({ active: 'true', limit: '100' });
+    params.append('expand[]', 'data.default_price');
+    if (stripeCursor) params.set('starting_after', stripeCursor);
+    const page = await stripeRequest(`/products?${params.toString()}`);
+    pagesScanned += 1;
+    const data = Array.isArray(page.data) ? page.data : [];
+    let reachedLimit = false;
+
+    for (let index = 0; index < data.length; index += 1) {
+      const product = data[index];
+      stripeCursor = product.id;
+      if (
+        productIsInCatalog(product) &&
+        (!department || department === 'all' || product.metadata.department === department) &&
+        (!category || product.metadata.category === category) &&
+        (!normalizedSearch || `${product.metadata?.display_name || ''} ${product.name || ''} ${product.description || ''}`
+          .normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('pl-PL').includes(normalizedSearch))
+      ) {
+        const mappedProduct = mapStripeProduct(product);
+        if (mappedProduct.priceActive) products.push(mappedProduct);
+      }
+      if (products.length >= limit) {
+        hasMore = Boolean(page.has_more || index < data.length - 1);
+        reachedLimit = true;
+        break;
+      }
+    }
+
+    if (reachedLimit) break;
+    if (!page.has_more || data.length === 0) {
+      stripeCursor = '';
+      hasMore = false;
+      break;
+    }
+    hasMore = true;
+  }
+
+  return { products, nextCursor: hasMore ? stripeCursor || null : null, hasMore };
+}
+
+function createSupportRequest(body) {
+  const type = typeof body?.type === 'string' ? body.type : '';
+  let firstName = typeof body?.firstName === 'string' ? body.firstName.trim() : '';
+  let lastName = typeof body?.lastName === 'string' ? body.lastName.trim() : '';
+  const legacyName = typeof body?.name === 'string' ? body.name.trim() : '';
+  if (!firstName && !lastName && legacyName) {
+    const nameParts = legacyName.split(/\s+/);
+    firstName = nameParts.shift() || '';
+    lastName = nameParts.join(' ');
+  }
+  const name = `${firstName} ${lastName}`.trim();
+  const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const phone = typeof body?.phone === 'string' ? body.phone.trim() : '';
+  const orderNumber = typeof body?.orderNumber === 'string' ? body.orderNumber.trim() : '';
+  const productDetails = typeof body?.productDetails === 'string' ? body.productDetails.trim() : '';
+  const message = typeof body?.message === 'string' ? body.message.trim() : '';
+  if (!['return', 'complaint'].includes(type)) {
+    throw new HttpError(400, 'Wybierz zwrot albo reklamację.', 'invalid_support_type');
+  }
+  if (!firstName || !lastName || firstName.length > 60 || lastName.length > 60 || name.length > 120 || /[\u0000-\u001f\u007f]/.test(name)) {
+    throw new HttpError(400, 'Podaj prawidłowe imię i nazwisko.', 'invalid_support_name');
+  }
+  if (email && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254)) {
+    throw new HttpError(400, 'Podaj prawidłowy adres e-mail.', 'invalid_support_email');
+  }
+  const phoneDigits = phone.replace(/\D/g, '').length;
+  if (phone.length > 40 || /[\u0000-\u001f\u007f]/.test(phone) || (phone && (!/^[+0-9().\s-]+$/.test(phone) || phoneDigits < 7 || phoneDigits > 15))) {
+    throw new HttpError(400, 'Sprawdź numer telefonu.', 'invalid_support_phone');
+  }
+  if (!email && !phone) {
+    throw new HttpError(400, 'Podaj adres e-mail albo numer telefonu do kontaktu.', 'support_contact_required');
+  }
+  if (!orderNumber || orderNumber.length > 100 || /[\u0000-\u001f\u007f]/.test(orderNumber)) {
+    throw new HttpError(400, 'Podaj numer zamówienia.', 'invalid_order_reference');
+  }
+  if (productDetails.length < 3 || productDetails.length > 1000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(productDetails)) {
+    throw new HttpError(400, 'Podaj nazwę produktu, wariant i liczbę sztuk.', 'invalid_support_product_details');
+  }
+  if (message.length < 10 || message.length > 5000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(message)) {
+    throw new HttpError(400, 'Opisz sprawę w 10–5000 znakach.', 'invalid_support_message');
+  }
+  if (body?.privacyAcknowledged !== true) {
+    throw new HttpError(400, 'Potwierdź zapoznanie się z informacją o przetwarzaniu danych.', 'privacy_acknowledgement_required');
+  }
+  const incomingAttachments = body?.attachments === undefined ? [] : body.attachments;
+  if (!Array.isArray(incomingAttachments) || incomingAttachments.length > MAX_SUPPORT_ATTACHMENTS) {
+    throw new HttpError(400, `Możesz dodać maksymalnie ${MAX_SUPPORT_ATTACHMENTS} zdjęć.`, 'invalid_support_attachments');
+  }
+  const attachmentFiles = [];
+  let totalBytes = 0;
+  for (const attachment of incomingAttachments) {
+    if (!attachment || typeof attachment !== 'object' || Array.isArray(attachment)) {
+      throw new HttpError(400, 'Jedno ze zdjęć ma nieprawidłowy format.', 'invalid_support_attachment');
+    }
+    const contentType = typeof attachment.contentType === 'string' ? attachment.contentType.toLowerCase() : '';
+    const extension = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' })[contentType];
+    const base64 = typeof attachment.data === 'string' ? attachment.data : '';
+    const name = typeof attachment.name === 'string' ? attachment.name.trim().replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 160) : '';
+    if (!extension || !name || base64.length < 4 || base64.length > Math.ceil(MAX_SUPPORT_ATTACHMENT_BYTES * 4 / 3) + 8 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64) || base64.length % 4 !== 0) {
+      throw new HttpError(400, 'Zdjęcie musi być plikiem JPG, PNG albo WebP.', 'invalid_support_attachment');
+    }
+    const bytes = Buffer.from(base64, 'base64');
+    if (!bytes.length || bytes.length > MAX_SUPPORT_ATTACHMENT_BYTES) {
+      throw new HttpError(400, 'Każde zdjęcie może mieć maksymalnie 3 MB.', 'support_attachment_too_large');
+    }
+    const isJpeg = contentType === 'image/jpeg' && bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+    const isPng = contentType === 'image/png' && bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    const isWebp = contentType === 'image/webp' && bytes.length >= 12 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP';
+    if (!(isJpeg || isPng || isWebp)) {
+      throw new HttpError(400, 'Format pliku nie zgadza się z zawartością zdjęcia.', 'support_attachment_type_mismatch');
+    }
+    totalBytes += bytes.length;
+    const totalLimit = IS_VERCEL ? MAX_VERCEL_SUPPORT_ATTACHMENT_TOTAL_BYTES : MAX_SUPPORT_ATTACHMENT_TOTAL_BYTES;
+    if (totalBytes > totalLimit) {
+      throw new HttpError(400, IS_VERCEL
+        ? 'Łączny rozmiar zdjęć nie może przekraczać 2,5 MB.'
+        : 'Łączny rozmiar zdjęć nie może przekraczać 12 MB.', 'support_attachments_too_large');
+    }
+    const id = `att_${randomBytes(8).toString('hex')}`;
+    attachmentFiles.push({ id, name, contentType, size: bytes.length, filename: `${id}.${extension}`, bytes });
+  }
+  const request = {
+    id: `zg_${Date.now().toString(36)}_${randomBytes(5).toString('hex')}`,
+    type,
+    status: 'new',
+    firstName,
+    lastName,
+    name,
+    email,
+    phone,
+    orderNumber,
+    productDetails,
+    message,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    attachments: attachmentFiles.map(({ id, name, contentType, size, filename }) => ({ id, name, contentType, size, filename })),
+  };
+  return { request, attachmentFiles };
+}
+
+async function submitSupportRequest(req, res) {
+  enforceRateLimit(req, { maxRequests: 5, windowMs: 15 * 60_000 });
+  assertSameOrigin(req);
+  if (!checkoutReadiness().legalInfoReady) {
+    throw new HttpError(
+      503,
+      'Formularz zwrotów i reklamacji będzie dostępny po zatwierdzeniu informacji o sklepie i prywatności.',
+      'support_form_not_configured',
+    );
+  }
+  const body = await readJson(req, IS_VERCEL ? 4 * 1024 * 1024 : 18 * 1024 * 1024);
+  if (typeof body?.website === 'string' && body.website.trim()) {
+    sendJson(res, 202, { accepted: true });
+    return;
+  }
+  const { request: supportRequest, attachmentFiles } = createSupportRequest(body);
+  const attachmentDirectory = join(SUPPORT_ATTACHMENTS_DIR, supportRequest.id);
+  let confirmationEmailQueued = false;
+  const uploadedAttachments = [];
+  if (!IS_VERCEL) {
+    mkdirSync(attachmentDirectory, { recursive: true, mode: 0o700 });
+    chmodSync(SUPPORT_ATTACHMENTS_DIR, 0o700);
+    chmodSync(attachmentDirectory, 0o700);
+  }
+  try {
+    for (const attachment of attachmentFiles) {
+      if (IS_VERCEL) {
+        const pathname = `support/${supportRequest.id}/${attachment.filename}`;
+        await putPrivateBlob(pathname, attachment.bytes, attachment.contentType);
+        uploadedAttachments.push(pathname);
+      } else {
+        const path = join(attachmentDirectory, attachment.filename);
+        writeFileSync(path, attachment.bytes, { flag: 'wx', mode: 0o600 });
+        chmodSync(path, 0o600);
+      }
+    }
+  } catch (error) {
+    for (const attachment of attachmentFiles) {
+      const path = join(attachmentDirectory, attachment.filename);
+      if (!IS_VERCEL && existsSync(path)) unlinkSync(path);
+    }
+    await Promise.all(uploadedAttachments.map((pathname) => deletePrivateBlob(pathname).catch(() => {})));
+    throw error;
+  }
+  try {
+    writeSupportRequests([supportRequest, ...readSupportRequests()]);
+    confirmationEmailQueued = queueSupportRequestEmail(supportRequest);
+  } catch (error) {
+    try {
+      writeSupportRequests(readSupportRequests().filter((item) => item.id !== supportRequest.id));
+    } catch {}
+    for (const attachment of attachmentFiles) {
+      const path = join(attachmentDirectory, attachment.filename);
+      if (!IS_VERCEL && existsSync(path)) unlinkSync(path);
+    }
+    if (!IS_VERCEL) try { rmdirSync(attachmentDirectory); } catch {}
+    await Promise.all(uploadedAttachments.map((pathname) => deletePrivateBlob(pathname).catch(() => {})));
+    throw error;
+  }
+  sendJson(res, 201, { accepted: true, requestId: supportRequest.id, confirmationEmailQueued });
+}
+
+async function serveSupportAttachment(req, res, requestId, attachmentId) {
+  enforceRateLimit(req, { maxRequests: 60, windowMs: 60_000 });
+  requireAdmin(req);
+  if (!/^zg_[a-z0-9]+_[a-f0-9]{10}$/.test(requestId) || !/^att_[a-f0-9]{16}$/.test(attachmentId)) {
+    throw new HttpError(404, 'Nie znaleziono zdjęcia.', 'not_found');
+  }
+  const request = readSupportRequests().find((item) => item.id === requestId);
+  const attachment = request?.attachments?.find((item) => item.id === attachmentId);
+  if (!attachment || !['image/jpeg', 'image/png', 'image/webp'].includes(attachment.contentType) || !/^att_[a-f0-9]{16}\.(?:jpg|png|webp)$/.test(attachment.filename || '')) {
+    throw new HttpError(404, 'Nie znaleziono zdjęcia.', 'not_found');
+  }
+  const safeName = attachment.name.replace(/[\r\n"\\]/g, '_').slice(0, 120) || 'zdjecie';
+  const headers = {
+    'Content-Type': attachment.contentType,
+    'Content-Length': String(attachment.size),
+    'Content-Disposition': `inline; filename="photo"; filename*=UTF-8''${encodeURIComponent(safeName)}`,
+    'Cache-Control': 'private, no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Cross-Origin-Resource-Policy': 'same-origin',
+  };
+  if (req.method === 'HEAD') {
+    res.writeHead(200, headers);
+    res.end();
+    return;
+  }
+  if (IS_VERCEL) {
+    const blob = await getPrivateBlob(`support/${requestId}/${attachment.filename}`);
+    if (!blob || blob.statusCode !== 200 || !blob.stream) throw new HttpError(404, 'Nie znaleziono zdjęcia.', 'not_found');
+    res.writeHead(200, headers);
+    Readable.fromWeb(blob.stream).pipe(res);
+    return;
+  }
+  const filePath = join(SUPPORT_ATTACHMENTS_DIR, requestId, attachment.filename);
+  if (!existsSync(filePath)) throw new HttpError(404, 'Nie znaleziono zdjęcia.', 'not_found');
+  res.writeHead(200, headers);
+  createReadStream(filePath).pipe(res);
+}
+
+function listAdminSupportRequests(req, url, res) {
+  enforceRateLimit(req, { maxRequests: 120, windowMs: 60_000 });
+  requireAdmin(req);
+  const requestedStatus = url.searchParams.get('status') || '';
+  if (requestedStatus && !SUPPORT_REQUEST_STATUSES.has(requestedStatus)) {
+    throw new HttpError(400, 'Nieprawidłowy status zgłoszenia.', 'invalid_support_status');
+  }
+  const emailBySupportRequest = new Map();
+  readEmailOutbox().forEach((message) => {
+    if (!message.supportRequestId) return;
+    if (!emailBySupportRequest.has(message.supportRequestId)) emailBySupportRequest.set(message.supportRequestId, []);
+    emailBySupportRequest.get(message.supportRequestId).push({ kind: message.kind, status: message.status, sentAt: message.sentAt || null, lastError: message.lastError || '' });
+  });
+  const requests = readSupportRequests()
+    .filter((item) => !requestedStatus || item.status === requestedStatus)
+    .sort((first, second) => Date.parse(second.createdAt) - Date.parse(first.createdAt))
+    .slice(0, 500);
+  sendJson(res, 200, {
+    requests: requests.map((item) => ({ ...item, emailNotifications: emailBySupportRequest.get(item.id) || [] })),
+    limited: requests.length === 500,
+  });
+}
+
+async function updateSupportRequest(req, requestId, res) {
+  enforceRateLimit(req, { maxRequests: 90, windowMs: 60_000 });
+  requireAdmin(req);
+  assertSameOrigin(req);
+  if (!/^zg_[a-z0-9]+_[a-f0-9]{10}$/.test(requestId)) {
+    throw new HttpError(400, 'Nieprawidłowy numer zgłoszenia.', 'invalid_support_request_id');
+  }
+  const body = await readJson(req, 4 * 1024);
+  const status = typeof body?.status === 'string' ? body.status : '';
+  if (!SUPPORT_REQUEST_STATUSES.has(status)) {
+    throw new HttpError(400, 'Wybierz prawidłowy status zgłoszenia.', 'invalid_support_status');
+  }
+  const requests = readSupportRequests();
+  const supportRequest = requests.find((item) => item.id === requestId);
+  if (!supportRequest) throw new HttpError(404, 'Nie znaleziono zgłoszenia.', 'support_request_not_found');
+  if (status === 'resolved' && supportRequest.status !== 'resolved') supportRequest.resolvedAt = new Date().toISOString();
+  if (status !== 'resolved') supportRequest.resolvedAt = null;
+  supportRequest.status = status;
+  supportRequest.updatedAt = new Date().toISOString();
+  writeSupportRequests(requests);
+  sendJson(res, 200, { request: supportRequest });
+}
+
+function dateAfterYears(value, years) {
+  const timestamp = Date.parse(value || '');
+  if (!Number.isFinite(timestamp)) return null;
+  const date = new Date(timestamp);
+  date.setUTCFullYear(date.getUTCFullYear() + years);
+  return date;
+}
+
+function orderRetentionDeadline(order) {
+  const timestamp = Date.parse(order?.createdAt || '');
   if (!Number.isFinite(timestamp)) return null;
   const transactionYear = new Date(timestamp).getUTCFullYear();
   return new Date(Date.UTC(transactionYear + ORDER_RETENTION_YEARS_AFTER_YEAR_END + 1, 0, 1));

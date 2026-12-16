@@ -4,12 +4,12 @@ Stan po wdrożeniu produkcyjnym: 16 grudnia 2026 r. To zapis wykonanych kontroli
 
 ## Kontrole produkcji
 
-- Commit `92eb492be85beeaddbfde9fd0f6c9bcd3119a932` został wdrożony na Vercel jako produkcyjny. Wdrożenie ma status `READY` i aliasy `https://rude-gp.pl`, `https://www.rude-gp.pl` oraz `https://gpr-three.vercel.app`.
-- Strona główna, `GET /api/store-info`, `GET /api/products` i strony szczegółów wszystkich produktów odpowiedziały kodem HTTP 200. Katalog zawiera 23 produkty i 117 aktywnych stawek w PLN; najniższa widoczna cena to 10,00 zł.
+- Commit `6d874d0f4905aeb8542e2674dddb9a82c7db07cc` został wdrożony na Vercel jako produkcyjny (`dpl_FXvE9VGJmU36c497PpvjFJPnzyU9`, `READY`). Aliasy produkcyjne: `https://rude-gp.pl`, `https://www.rude-gp.pl` i `https://gpr-three.vercel.app`.
+- Strona główna, `GET /api/store-info`, `GET /api/products`, `/admin` i `/informacje` odpowiedziały kodem HTTP 200. Produkcyjne API podaje `checkoutReady=true`, 29 kierunków dostawy i wyłącznie metodę DHL eCommerce. Katalog zawiera 23 produkty i 117 aktywnych stawek w PLN; najniższa widoczna cena to 10,00 zł.
 - Bezpieczny POST pustym koszykiem do `/api/checkout` odpowiedział `400 policies_not_accepted`. Żądanie przeszło bramki konfiguracji i zatrzymało się na wymaganej zgodzie; nie utworzono sesji Stripe, zamówienia ani obciążenia karty. Nie wykonano prawdziwego zakupu.
 - Niepodpisany POST `{}` do `/api/stripe/webhook` odpowiedział `400 invalid_signature`. Endpoint odrzuca żądania bez poprawnego podpisu; podpisanego zdarzenia produkcyjnego nie wysyłano.
 - Dwa testy end-to-end repozytorium przeszły lokalnie z atrapami Stripe, przewoźników i SMTP, w tym pełny checkout z natychmiastową płatnością oraz ręczną fakturą. Testy nie obciążały karty ani nie wysyłały zewnętrznych wiadomości.
-- W bieżącej zmianie DHL eCommerce jest jedyną aktywną metodą dostawy. DPD i InPost — kurierzy i punkty odbioru — są tymczasowo wyłączone. Brak ich kluczy nie blokuje checkoutu. Lista krajów w koszyku zawiera wyłącznie 29 kierunków z aktywną stawką DHL; tę zmianę należy jeszcze wdrożyć na produkcję.
+- DHL eCommerce jest jedyną aktywną metodą dostawy. DPD i InPost — kurierzy i punkty odbioru — są tymczasowo wyłączone. Brak ich kluczy nie blokuje checkoutu. Lista krajów w koszyku zawiera wyłącznie 29 kierunków z aktywną stawką DHL.
 - Prośba o fakturę zbiera dane rozliczeniowe w Stripe i wymaga natychmiastowej płatności. Stripe nie tworzy ani nie wysyła faktury; pracownik wystawia ją po opłaceniu zamówienia i wysyła ręcznie.
 - Wszystkie 23 zdjęcia to JPEG 1200 × 1500 px, około 0,2–0,7 MB; sprawdzono je na wspólnej planszy. Nie retuszowano plików ani nie potwierdzono ostrości każdego zdjęcia w widoku 100%.
 - Nie potwierdzono prawdziwej płatności, wysyłki produkcyjnego e-maila, zapisu zamówienia po podpisanym live webhooku ani odtworzenia produkcyjnej bazy z kopii.

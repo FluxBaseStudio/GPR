@@ -1,10 +1,9 @@
 {
   "currency": "pln",
   "flatRatesConfirmed": true,
-  "ratesNote": "Stała opłata sklepu jest naliczana raz za całe zamówienie. Dostępne metody i przewidywany termin zależą od kraju.",
+  "ratesNote": "Stała opłata DHL eCommerce jest naliczana raz za całe zamówienie. Dostępność i przewidywany termin zależą od kraju.",
   "countries": {
     "AT": "Austria",
-    "BA": "Bośnia i Hercegowina",
     "BE": "Belgia",
     "BG": "Bułgaria",
     "HR": "Chorwacja",
@@ -25,12 +24,9 @@
     "MT": "Malta",
     "MC": "Monako",
     "NL": "Holandia",
-    "NO": "Norwegia",
     "PL": "Polska",
     "PT": "Portugalia",
     "RO": "Rumunia",
-    "RS": "Serbia",
-    "CH": "Szwajcaria",
     "SK": "Słowacja",
     "SI": "Słowenia",
     "ES": "Hiszpania",
@@ -43,19 +39,89 @@
       "carrier": "DHL eCommerce",
       "label": "DHL eCommerce · dostawa ekonomiczna",
       "kind": "courier",
-      "countries": ["AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "MC", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE", "GB"],
-      "flatFeeByCountry": { "default": 6999, "PL": 2499 },
+      "countries": [
+        "AT",
+        "BE",
+        "BG",
+        "HR",
+        "CY",
+        "CZ",
+        "DK",
+        "EE",
+        "FI",
+        "FR",
+        "DE",
+        "GR",
+        "HU",
+        "IE",
+        "IT",
+        "LV",
+        "LT",
+        "LU",
+        "MT",
+        "MC",
+        "NL",
+        "PL",
+        "PT",
+        "RO",
+        "SK",
+        "SI",
+        "ES",
+        "SE",
+        "GB"
+      ],
+      "flatFeeByCountry": {
+        "default": 6999,
+        "PL": 2499
+      },
       "estimatedDelivery": "2–12 dni roboczych; zależnie od kraju",
-      "estimatedDeliveryByCountry": { "PL": "zwykle następny dzień roboczy" }
+      "estimatedDeliveryByCountry": {
+        "PL": "zwykle następny dzień roboczy"
+      }
     },
     {
       "id": "dpd-courier",
       "carrier": "DPD",
       "label": "DPD · kurier",
       "kind": "courier",
-      "countries": ["AT", "BA", "BE", "BG", "HR", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "NL", "NO", "PL", "PT", "RO", "RS", "SK", "SI", "ES", "SE", "CH", "GB"],
-      "flatFeeByCountry": { "default": 9999, "PL": 2499 },
-      "estimatedDelivery": "Polska: zwykle następny dzień roboczy; zagranica zależnie od kraju"
+      "countries": [
+        "AT",
+        "BA",
+        "BE",
+        "BG",
+        "HR",
+        "CZ",
+        "DK",
+        "EE",
+        "FI",
+        "FR",
+        "DE",
+        "GR",
+        "HU",
+        "IE",
+        "IT",
+        "LV",
+        "LT",
+        "LU",
+        "NL",
+        "NO",
+        "PL",
+        "PT",
+        "RO",
+        "RS",
+        "SK",
+        "SI",
+        "ES",
+        "SE",
+        "CH",
+        "GB"
+      ],
+      "flatFeeByCountry": {
+        "default": 9999,
+        "PL": 2499
+      },
+      "estimatedDelivery": "Polska: zwykle następny dzień roboczy; zagranica zależnie od kraju",
+      "enabled": false
     },
     {
       "id": "inpost-pickup",
@@ -63,8 +129,20 @@
       "carrier": "InPost",
       "label": "InPost · punkt odbioru",
       "kind": "pickup",
-      "countries": ["BE", "FR", "ES", "NL", "LU", "PT", "IT", "PL"],
-      "flatFeeByCountry": { "default": 5499, "PL": 1299 },
+      "countries": [
+        "BE",
+        "FR",
+        "ES",
+        "NL",
+        "LU",
+        "PT",
+        "IT",
+        "PL"
+      ],
+      "flatFeeByCountry": {
+        "default": 5499,
+        "PL": 1299
+      },
       "estimatedDelivery": "Polska: 1–2 dni robocze; zagranica zależnie od kraju"
     },
     {
@@ -72,8 +150,16 @@
       "carrier": "InPost International",
       "label": "InPost International · kurier",
       "kind": "courier",
-      "countries": ["AT", "CZ", "SK", "HU", "IT"],
-      "flatFeeByCountry": { "default": 6999 },
+      "countries": [
+        "AT",
+        "CZ",
+        "SK",
+        "HU",
+        "IT"
+      ],
+      "flatFeeByCountry": {
+        "default": 6999
+      },
       "estimatedDelivery": "około 2–5 dni roboczych",
       "estimatedDeliveryByCountry": {
         "AT": "około 3 dni robocze",
@@ -81,7 +167,8 @@
         "SK": "około 2 dni robocze",
         "HU": "około 3 dni robocze",
         "IT": "około 5 dni roboczych"
-      }
+      },
+      "enabled": false
     },
     {
       "id": "dpd-pickup",
@@ -89,7 +176,33 @@
       "carrier": "DPD Pickup",
       "label": "DPD Pickup · punkt odbioru",
       "kind": "pickup",
-      "countries": ["AT", "BE", "BG", "HR", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE"],
+      "countries": [
+        "AT",
+        "BE",
+        "BG",
+        "HR",
+        "CZ",
+        "DK",
+        "EE",
+        "FI",
+        "FR",
+        "DE",
+        "GR",
+        "HU",
+        "IE",
+        "IT",
+        "LV",
+        "LT",
+        "LU",
+        "NL",
+        "PL",
+        "PT",
+        "RO",
+        "SK",
+        "SI",
+        "ES",
+        "SE"
+      ],
       "estimatedDelivery": "Polska: zwykle następny dzień roboczy; zagranica: około 2–5 dni roboczych",
       "estimatedDeliveryByCountry": {
         "PL": "zwykle następny dzień roboczy",

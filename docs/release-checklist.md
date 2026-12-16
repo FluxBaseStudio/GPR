@@ -5,17 +5,19 @@ Stan po wdrożeniu produkcyjnym: 16 grudnia 2026 r. To zapis wykonanych kontroli
 ## Kontrole produkcji
 
 - Commit `92eb492be85beeaddbfde9fd0f6c9bcd3119a932` został wdrożony na Vercel jako produkcyjny. Wdrożenie ma status `READY` i aliasy `https://rude-gp.pl`, `https://www.rude-gp.pl` oraz `https://gpr-three.vercel.app`.
-- Strona główna, `GET /api/store-info` i `GET /api/products` odpowiedziały kodem HTTP 200. Publiczny katalog zawiera 23 aktywne produkty.
+- Strona główna, `GET /api/store-info`, `GET /api/products` i strony szczegółów wszystkich produktów odpowiedziały kodem HTTP 200. Katalog zawiera 23 produkty i 117 aktywnych stawek w PLN; najniższa widoczna cena to 10,00 zł.
 - Bezpieczny POST pustym koszykiem do `/api/checkout` odpowiedział `400 policies_not_accepted`. Żądanie przeszło bramki konfiguracji i zatrzymało się na wymaganej zgodzie; nie utworzono sesji Stripe, zamówienia ani obciążenia karty. Nie wykonano prawdziwego zakupu.
-- Dwa testy end-to-end w repozytorium przeszły z atrapami Stripe, przewoźników i SMTP. Obejmują m.in. natychmiastową płatność, ręczną fakturę, webhook, zamówienie, formularz zgłoszenia i odtworzenie danych po restarcie procesu.
-- Punkty odbioru InPost i DPD Pickup są wyłączone w konfiguracji i nie blokują checkoutu. Kurierzy DHL eCommerce, DPD oraz InPost International pozostają dostępni w krajach wskazanych w koszyku. Sklep obsługuje 33 kierunki europejskie, nie cały świat.
+- Niepodpisany POST `{}` do `/api/stripe/webhook` odpowiedział `400 invalid_signature`. Endpoint odrzuca żądania bez poprawnego podpisu; podpisanego zdarzenia produkcyjnego nie wysyłano.
+- Dwa testy end-to-end repozytorium przeszły lokalnie z atrapami Stripe, przewoźników i SMTP, w tym pełny checkout z natychmiastową płatnością oraz ręczną fakturą. Testy nie obciążały karty ani nie wysyłały zewnętrznych wiadomości.
+- W bieżącej zmianie DHL eCommerce jest jedyną aktywną metodą dostawy. DPD i InPost — kurierzy i punkty odbioru — są tymczasowo wyłączone. Brak ich kluczy nie blokuje checkoutu. Lista krajów w koszyku zawiera wyłącznie 29 kierunków z aktywną stawką DHL; tę zmianę należy jeszcze wdrożyć na produkcję.
 - Prośba o fakturę zbiera dane rozliczeniowe w Stripe i wymaga natychmiastowej płatności. Stripe nie tworzy ani nie wysyła faktury; pracownik wystawia ją po opłaceniu zamówienia i wysyła ręcznie.
-- Konfiguracja wymagana przez bramki checkoutu jest obecna. Nie potwierdzono jednak prawdziwej płatności, wysyłki produkcyjnego e-maila, zapisu zamówienia po live webhooku ani odtworzenia produkcyjnej bazy z kopii.
+- Wszystkie 23 zdjęcia to JPEG 1200 × 1500 px, około 0,2–0,7 MB; sprawdzono je na wspólnej planszy. Nie retuszowano plików ani nie potwierdzono ostrości każdego zdjęcia w widoku 100%.
+- Nie potwierdzono prawdziwej płatności, wysyłki produkcyjnego e-maila, zapisu zamówienia po podpisanym live webhooku ani odtworzenia produkcyjnej bazy z kopii.
 
 ## Ograniczenia katalogu i ryzyka operacyjne
 
-- Jedna bluza — „z piernikiem na lasce cukrowej” — ma cenę wariantu 3XL 1,00 zł, podczas gdy pozostałe rozmiary tej bluzy są po 89,00 zł. Kod produkcyjny blokuje ten konkretny identyfikator ceny i ukrywa wariant. Pozostałe prawidłowe produkty mogą być zamawiane. W Stripe trzeba utworzyć poprawną cenę dla 3XL, a następnie usunąć blokadę tego ID z kodu.
-- Każdy z 23 produktów ma po jednym zdjęciu. Nie przeprowadzono kontroli ostrości i jakości wszystkich grafik ani ich aktualizacji. Produkty wymagają dalszej pracy nad galeriami.
+- Jedna bluza — „z piernikiem na lasce cukrowej” — nie pokazuje 3XL: poprzednia stawka 1,00 zł jest blokowana, pozostałe widoczne rozmiary kosztują 89,00 zł. W Stripe trzeba utworzyć poprawną aktywną cenę dla 3XL.
+- Każdy z 23 produktów ma po jednym zdjęciu. Rozdzielczość i format są wystarczające do wyświetlenia na stronie, ale nie wykonano retuszu ani pełnej oceny ostrości każdego obrazu w skali 100%. Do wiernej poprawy grafik potrzebne są oryginalne pliki źródłowe.
 - Niezależna kopia Neon i Blob oraz próba odtworzenia nie zostały potwierdzone. Nie blokują obecnego checkoutu, ale warto je skonfigurować przed zwiększeniem skali sprzedaży.
 - Nie wykonano zewnętrznego testu SMTP; kontrola checkoutu potwierdza wymagane ustawienia, nie gwarantuje dostarczenia wiadomości przez Home.pl.
 - Stawki są stałymi opłatami sklepu, a etykiety kurierskie tworzy pracownik w portalach przewoźników. Potwierdź stawki i obsługiwane kraje na kontach firmowych.

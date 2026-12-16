@@ -138,7 +138,7 @@ function buildCookieInterface() {
         <span class="cookie-locked-label">Używana</span>
       </div>
       <div class="cookie-option">
-        <div><strong>Usługi zewnętrzne</strong><p>Zdjęcia mogą być pobierane z Unsplash lub hostów wskazanych w Stripe. Po otwarciu wyboru punktu przeglądarka pobiera mapę z serwerów InPost. Te połączenia mogą przekazać dostawcy adres IP i techniczne dane żądania.</p></div>
+        <div><strong>Usługi zewnętrzne</strong><p>Zdjęcia mogą być pobierane z Unsplash lub hostów wskazanych przy produktach i slajdach. Płatność odbywa się na stronie Stripe Checkout. Te połączenia mogą przekazać dostawcy adres IP i techniczne dane żądania.</p></div>
       </div>
       <p class="cookie-settings-note">W obecnej wersji sklepu nie ma aktywnych narzędzi analitycznych ani reklamowych. Płatność odbywa się na stronie Stripe.</p>
       <div class="cookie-settings-actions">

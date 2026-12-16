@@ -609,10 +609,8 @@ test('isolated checkout, order management, support upload, and transactional ema
     assert.equal(withoutPickupCredentials.readiness.checkoutReady, true, 'Missing pickup-point credentials and an unconfirmed backup must not block checkout when courier delivery and persistent storage are available.');
     assert.deepEqual(Object.keys(withoutPickupCredentials.readiness).sort(), ['checkoutReady', 'legalInfoReady']);
     const polandOptionsWithoutPickupKeys = withoutPickupCredentials.delivery.optionsByCountry.PL;
-    assert.ok(polandOptionsWithoutPickupKeys.some((option) => option.id === 'dhl-ecommerce' && option.kind === 'courier'));
-    assert.ok(polandOptionsWithoutPickupKeys.some((option) => option.id === 'dpd-courier' && option.kind === 'courier'));
-    assert.ok(polandOptionsWithoutPickupKeys.every((option) => option.kind !== 'pickup'));
-    assert.ok(polandOptionsWithoutPickupKeys.every((option) => !['inpost-pickup', 'dpd-pickup'].includes(option.id)));
+    assert.deepEqual(polandOptionsWithoutPickupKeys.map((option) => option.id), ['dhl-ecommerce']);
+    assert.equal(withoutPickupCredentials.readiness.checkoutReady, true, 'DHL checkout must remain available without DPD and InPost credentials.');
 
     await stopChild(child);
     appEnvironment.INPOST_GEOWIDGET_TOKEN = 'fixture_geowidget_token';
@@ -635,19 +633,18 @@ test('isolated checkout, order management, support upload, and transactional ema
     const readiness = await readReadiness('Aplikacja testowa nie uruchomiła się');
     assert.equal(readiness.readiness.checkoutReady, true, JSON.stringify(readiness.readiness));
     assert.deepEqual(Object.keys(readiness.readiness).sort(), ['checkoutReady', 'legalInfoReady']);
-    assert.match(readiness.storeInfo.deliveryCountries, /33 kierunków europejskich/);
-    assert.match(readiness.storeInfo.deliveryCountries, /DPD kurier \(30\)/);
+    assert.match(readiness.storeInfo.deliveryCountries, /29 kierunków europejskich/);
+    assert.doesNotMatch(readiness.storeInfo.deliveryCountries, /DPD|InPost/);
     assert.match(readiness.storeInfo.deliveryMethods, /DHL eCommerce/);
-    assert.match(readiness.storeInfo.deliveryMethods, /Punkty odbioru InPost i DPD Pickup są tymczasowo wyłączone/);
-    assert.equal(Object.keys(readiness.delivery.countries).length, 33);
-    const dpdCourierCountries = Object.entries(readiness.delivery.optionsByCountry)
-      .filter(([, options]) => options.some((option) => option.id === 'dpd-courier'))
-      .map(([country]) => country)
-      .sort();
-    assert.deepEqual(dpdCourierCountries, [
-      'AT', 'BA', 'BE', 'BG', 'CH', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GB', 'GR', 'HR',
-      'HU', 'IE', 'IT', 'LT', 'LU', 'LV', 'NL', 'NO', 'PL', 'PT', 'RO', 'RS', 'SE', 'SI', 'SK',
-    ]);
+    assert.match(readiness.storeInfo.deliveryMethods, /tymczasowo wyłączone/);
+    assert.equal(Object.keys(readiness.delivery.countries).length, 29);
+    for (const [country, options] of Object.entries(readiness.delivery.optionsByCountry)) {
+      assert.equal(readiness.delivery.countries[country] !== undefined, true);
+      assert.deepEqual(options.map((option) => option.id), ['dhl-ecommerce']);
+    }
+    assert.equal(readiness.delivery.countries.BA, undefined);
+    assert.equal(readiness.delivery.countries.NO, undefined);
+    assert.equal(readiness.delivery.countries.RS, undefined);
     for (const unsupportedCountry of ['GG', 'IM', 'JE', 'LI', 'UA']) {
       assert.equal(readiness.delivery.countries[unsupportedCountry], undefined);
       assert.deepEqual(readiness.delivery.optionsByCountry[unsupportedCountry], undefined);
@@ -749,7 +746,7 @@ test('isolated checkout, order management, support upload, and transactional ema
     const underpricedVariantCheckout = await request('POST', '/api/checkout', {
       acceptedPolicies: true,
       deliveryCountry: 'PL',
-      deliveryMethodId: 'dpd-courier',
+      deliveryMethodId: 'dhl-ecommerce',
       items: [{ priceId: 'price_1UluxmR5UEDuXAA6Z3snx464', productId: 'prod_e2e', variant: '3XL', quantity: 1 }],
     });
     assert.equal((await expectJson(underpricedVariantCheckout, 400)).error, 'product_unavailable');
@@ -759,7 +756,7 @@ test('isolated checkout, order management, support upload, and transactional ema
     const checkoutPayload = {
       acceptedPolicies: true,
       deliveryCountry: 'PL',
-      deliveryMethodId: 'dpd-courier',
+      deliveryMethodId: 'dhl-ecommerce',
       pickupPoint: null,
       invoiceRequested: true,
       items: [{ priceId: 'price_e2e', productId: 'prod_e2e', variant: 'M', quantity: 11 }],
@@ -824,7 +821,7 @@ test('isolated checkout, order management, support upload, and transactional ema
     assert.equal(success.items[0].quantity, 11);
     assert.equal(success.items[0].variant, 'M');
     assert.equal(success.shipping.amountTotal, 2499);
-    assert.equal(success.delivery.methodId, 'dpd-courier');
+    assert.equal(success.delivery.methodId, 'dhl-ecommerce');
     assert.equal(success.delivery.pickupPoint, null);
     const thankYouPage = await fetch(baseUrl + '/dziekujemy?session_id=' + sessionId);
     assert.equal(thankYouPage.status, 200);

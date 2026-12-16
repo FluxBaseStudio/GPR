@@ -161,7 +161,7 @@ test('support API rejects customer data until legal information is approved', { 
     const readiness = await ready.json();
     assert.equal(readiness.readiness.legalInfoReady, false);
     assert.equal(readiness.readiness.checkoutReady, false);
-    assert.deepEqual(Object.keys(readiness.readiness).sort(), ['checkoutReady', 'legalInfoReady', 'paidInvoiceEmailReady']);
+    assert.deepEqual(Object.keys(readiness.readiness).sort(), ['checkoutReady', 'legalInfoReady']);
     assert.equal('adminSecurityReady' in readiness.readiness, false, 'Public readiness must not expose administrator security setup.');
     const adminSessionResponse = await fetch(baseUrl + '/api/admin/session');
     const adminSession = await adminSessionResponse.json();
@@ -258,6 +258,12 @@ test('isolated checkout, order management, support upload, and transactional ema
       },
     };
     const price = { ...product.default_price, product };
+    const blockedPrice = {
+      ...price,
+      id: 'price_1UluxmR5UEDuXAA6Z3snx464',
+      unit_amount: 100,
+      metadata: { size: '3XL' },
+    };
     const unpricedProduct = {
       id: 'prod_without_price',
       active: true,
@@ -289,16 +295,18 @@ test('isolated checkout, order management, support upload, and transactional ema
       id: sessionId,
       status: 'complete',
       payment_status: 'paid',
-      amount_total: 23288,
+      amount_total: 24488,
       currency: 'pln',
       created: Math.floor(Date.now() / 1000),
       payment_intent: 'pi_test_e2e1',
       metadata: metadataBySession.get(sessionId) || {},
       customer_details: {
         name: 'Jan Kowalski',
+        business_name: 'Rude Test sp. z o.o.',
         email: 'buyer@example.test',
         phone: '+48111222333',
         address: { line1: 'Testowa 1', city: 'Łódź', postal_code: '90-001', country: 'PL' },
+        tax_ids: [{ type: 'pl_nip', value: '1234567890' }],
       },
       shipping_details: {
         name: 'Jan Kowalski',
@@ -306,9 +314,10 @@ test('isolated checkout, order management, support upload, and transactional ema
         address: { line1: 'Testowa 1', city: 'Łódź', postal_code: '90-001', country: 'PL' },
       },
       shipping_cost: {
-        amount_total: 1299,
-        shipping_rate: { id: 'shr_e2e', display_name: 'InPost · punkt odbioru' },
+        amount_total: 2499,
+        shipping_rate: { id: 'shr_e2e', display_name: 'DPD · kurier' },
       },
+      invoice: null,
     });
 
     stripeServer = createHttpServer(async (req, res) => {
@@ -340,6 +349,11 @@ test('isolated checkout, order management, support upload, and transactional ema
       if (req.method === 'GET' && requestUrl.pathname === '/v1/prices/price_e2e') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify(price));
+        return;
+      }
+      if (req.method === 'GET' && requestUrl.pathname === '/v1/prices/price_1UluxmR5UEDuXAA6Z3snx464') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(blockedPrice));
         return;
       }
       if (req.method === 'POST' && requestUrl.pathname === '/v1/checkout/sessions') {
@@ -585,18 +599,20 @@ test('isolated checkout, order management, support upload, and transactional ema
 
     await stopChild(child);
     appEnvironment.CUSTOMS_EXPORT_CONFIRMED = 'true';
+    appEnvironment.BACKUP_CONFIGURATION_CONFIRMED = 'false';
     appEnvironment.INPOST_GEOWIDGET_TOKEN = '';
     appEnvironment.INPOST_API_CLIENT_ID = '';
     appEnvironment.INPOST_API_CLIENT_SECRET = '';
     appEnvironment.DPD_PICKUP_API_KEY = '';
     child = startApp();
     const withoutPickupCredentials = await readReadiness('Aplikacja nie uruchomiła się bez danych API punktów odbioru.');
-    assert.equal(withoutPickupCredentials.readiness.checkoutReady, true, 'Missing pickup-point credentials must not block checkout when courier delivery is available.');
-    assert.deepEqual(Object.keys(withoutPickupCredentials.readiness).sort(), ['checkoutReady', 'legalInfoReady', 'paidInvoiceEmailReady']);
+    assert.equal(withoutPickupCredentials.readiness.checkoutReady, true, 'Missing pickup-point credentials and an unconfirmed backup must not block checkout when courier delivery and persistent storage are available.');
+    assert.deepEqual(Object.keys(withoutPickupCredentials.readiness).sort(), ['checkoutReady', 'legalInfoReady']);
     const polandOptionsWithoutPickupKeys = withoutPickupCredentials.delivery.optionsByCountry.PL;
     assert.ok(polandOptionsWithoutPickupKeys.some((option) => option.id === 'dhl-ecommerce' && option.kind === 'courier'));
     assert.ok(polandOptionsWithoutPickupKeys.some((option) => option.id === 'dpd-courier' && option.kind === 'courier'));
-    assert.ok(polandOptionsWithoutPickupKeys.filter((option) => option.kind === 'pickup').every((option) => !option.pointSelectionReady));
+    assert.ok(polandOptionsWithoutPickupKeys.every((option) => option.kind !== 'pickup'));
+    assert.ok(polandOptionsWithoutPickupKeys.every((option) => !['inpost-pickup', 'dpd-pickup'].includes(option.id)));
 
     await stopChild(child);
     appEnvironment.INPOST_GEOWIDGET_TOKEN = 'fixture_geowidget_token';
@@ -618,11 +634,11 @@ test('isolated checkout, order management, support upload, and transactional ema
 
     const readiness = await readReadiness('Aplikacja testowa nie uruchomiła się');
     assert.equal(readiness.readiness.checkoutReady, true, JSON.stringify(readiness.readiness));
-    assert.deepEqual(Object.keys(readiness.readiness).sort(), ['checkoutReady', 'legalInfoReady', 'paidInvoiceEmailReady']);
+    assert.deepEqual(Object.keys(readiness.readiness).sort(), ['checkoutReady', 'legalInfoReady']);
     assert.match(readiness.storeInfo.deliveryCountries, /33 kierunków europejskich/);
     assert.match(readiness.storeInfo.deliveryCountries, /DPD kurier \(30\)/);
-    assert.match(readiness.storeInfo.deliveryMethods, /DHL eCommerce — dostawa ekonomiczna/);
-    assert.match(readiness.storeInfo.deliveryMethods, /punktu partnera wybranego na trasie/);
+    assert.match(readiness.storeInfo.deliveryMethods, /DHL eCommerce/);
+    assert.match(readiness.storeInfo.deliveryMethods, /Punkty odbioru InPost i DPD Pickup są tymczasowo wyłączone/);
     assert.equal(Object.keys(readiness.delivery.countries).length, 33);
     const dpdCourierCountries = Object.entries(readiness.delivery.optionsByCountry)
       .filter(([, options]) => options.some((option) => option.id === 'dpd-courier'))
@@ -697,9 +713,8 @@ test('isolated checkout, order management, support upload, and transactional ema
     const unauthenticatedSupport = await request('GET', '/api/admin/support-requests');
     assert.equal(unauthenticatedSupport.status, 401);
     const dpdSearchResponse = await request('GET', '/api/delivery/dpd-points?country=PL&postalCode=90-001&city=Lodz');
-    const dpdSearch = await expectJson(dpdSearchResponse);
-    assert.equal(dpdSearch.points[0].id, 'PUDO_PL_01');
-    assert.equal(dpdSearch.points[0].country, 'PL');
+    assert.equal((await expectJson(dpdSearchResponse, 503)).error, 'dpd_pickup_disabled');
+    assert.equal(carrierRequests.length, 0, 'Disabled pickup methods must not call carrier APIs.');
 
     const unacceptedCheckout = await request('POST', '/api/checkout', {
       acceptedPolicies: false,
@@ -722,18 +737,31 @@ test('isolated checkout, order management, support upload, and transactional ema
       pickupPoint: null,
       items: [{ priceId: 'price_e2e', productId: 'prod_e2e', variant: 'M', quantity: 1 }],
     });
-    assert.equal((await expectJson(missingPickupCheckout, 400)).error, 'pickup_point_required');
+    assert.equal((await expectJson(missingPickupCheckout, 400)).error, 'invalid_delivery_option');
+    const disabledDpdPickupCheckout = await request('POST', '/api/checkout', {
+      acceptedPolicies: true,
+      deliveryCountry: 'PL',
+      deliveryMethodId: 'dpd-pickup',
+      pickupPoint: { provider: 'dpd', id: 'PUDO_PL_01' },
+      items: [{ priceId: 'price_e2e', productId: 'prod_e2e', variant: 'M', quantity: 1 }],
+    });
+    assert.equal((await expectJson(disabledDpdPickupCheckout, 400)).error, 'invalid_delivery_option');
+    const underpricedVariantCheckout = await request('POST', '/api/checkout', {
+      acceptedPolicies: true,
+      deliveryCountry: 'PL',
+      deliveryMethodId: 'dpd-courier',
+      items: [{ priceId: 'price_1UluxmR5UEDuXAA6Z3snx464', productId: 'prod_e2e', variant: '3XL', quantity: 1 }],
+    });
+    assert.equal((await expectJson(underpricedVariantCheckout, 400)).error, 'product_unavailable');
     assert.equal(checkoutCounter, 0, 'Invalid requests must not create Stripe Checkout sessions.');
 
     const checkoutAttemptKey = 'abcdef0123456789abcdef0123456789';
     const checkoutPayload = {
       acceptedPolicies: true,
       deliveryCountry: 'PL',
-      deliveryMethodId: 'inpost-pickup',
-      pickupPoint: {
-        provider: 'inpost', id: 'PL_TEST01', name: 'Punkt InPost testowy',
-        address: 'Testowa 1', city: 'Łódź', postalCode: '90-001', country: 'PL',
-      },
+      deliveryMethodId: 'dpd-courier',
+      pickupPoint: null,
+      invoiceRequested: true,
       items: [{ priceId: 'price_e2e', productId: 'prod_e2e', variant: 'M', quantity: 11 }],
     };
     const checkoutResponse = await request('POST', '/api/checkout', checkoutPayload, undefined, undefined, { 'Idempotency-Key': checkoutAttemptKey });
@@ -745,36 +773,18 @@ test('isolated checkout, order management, support upload, and transactional ema
     assert.equal(checkoutCounter, 1, 'A repeated idempotency key must not create a second Stripe session.');
     assert.ok(capturedCheckoutForm, 'Stripe Checkout received no request.');
     assert.equal(capturedCheckoutForm.get('line_items[0][quantity]'), '11', 'Checkout must accept quantities above the old ten-item limit.');
-    assert.equal(capturedCheckoutForm.get('shipping_options[0][shipping_rate_data][fixed_amount][amount]'), '1299');
+    assert.equal(capturedCheckoutForm.get('shipping_options[0][shipping_rate_data][fixed_amount][amount]'), '2499');
     assert.equal(capturedCheckoutForm.get('phone_number_collection[enabled]'), 'true');
+    assert.equal(capturedCheckoutForm.get('mode'), 'payment');
+    assert.equal(capturedCheckoutForm.get('customer_creation'), 'always');
+    assert.equal(capturedCheckoutForm.get('billing_address_collection'), 'required');
+    assert.equal(capturedCheckoutForm.get('name_collection[individual][optional]'), 'false');
+    assert.equal(capturedCheckoutForm.get('name_collection[business][optional]'), 'true');
+    assert.equal(capturedCheckoutForm.get('tax_id_collection[enabled]'), 'true');
+    assert.equal(capturedCheckoutForm.get('invoice_creation[enabled]'), null, 'Requested invoices must not be generated automatically by Stripe.');
+    assert.equal(capturedCheckoutForm.get('payment_method_collection'), null, 'Payment mode uses Stripe Checkout’s immediate payment flow by default.');
     assert.equal(capturedMetadata.policies_accepted, 'true');
     assert.equal(capturedMetadata.item_0_variant, 'M');
-    assert.equal(capturedMetadata.pickup_point_id, 'PL_TEST01');
-
-    const dpdCheckoutResponse = await request('POST', '/api/checkout', {
-      acceptedPolicies: true,
-      deliveryCountry: 'PL',
-      deliveryMethodId: 'dpd-pickup',
-      pickupPoint: {
-        provider: 'dpd', id: 'PUDO_PL_01', name: 'Punkt DPD testowy',
-        address: 'Testowa 2', city: 'Łódź', postalCode: '90-002', country: 'PL',
-      },
-      items: [{ priceId: 'price_e2e', productId: 'prod_e2e', variant: 'M', quantity: 1 }],
-    });
-    const dpdCheckout = await expectJson(dpdCheckoutResponse);
-    assert.match(dpdCheckout.url, /^https:\/\/checkout\.stripe\.com\//);
-    assert.equal(capturedCheckoutForm.get('shipping_options[0][shipping_rate_data][fixed_amount][amount]'), '1999');
-    assert.equal(capturedMetadata.pickup_point_id, 'PUDO_PL_01');
-    const dpdCourierCheckoutResponse = await request('POST', '/api/checkout', {
-      acceptedPolicies: true,
-      deliveryCountry: 'PL',
-      deliveryMethodId: 'dpd-courier',
-      pickupPoint: null,
-      items: [{ priceId: 'price_e2e', productId: 'prod_e2e', variant: 'M', quantity: 1 }],
-    });
-    const dpdCourierCheckout = await expectJson(dpdCourierCheckoutResponse);
-    assert.match(dpdCourierCheckout.url, /^https:\/\/checkout\.stripe\.com\//);
-    assert.equal(capturedCheckoutForm.get('shipping_options[0][shipping_rate_data][fixed_amount][amount]'), '2499');
     assert.equal(capturedMetadata.pickup_point_id, undefined);
     const dhlCheckoutResponse = await request('POST', '/api/checkout', {
       acceptedPolicies: true,
@@ -787,9 +797,8 @@ test('isolated checkout, order management, support upload, and transactional ema
     assert.match(dhlCheckout.url, /^https:\/\/checkout\.stripe\.com\//);
     assert.equal(capturedCheckoutForm.get('shipping_options[0][shipping_rate_data][fixed_amount][amount]'), '2499');
     assert.equal(capturedMetadata.pickup_point_id, undefined);
-    assert.equal(capturedCheckoutForms.length, 4);
-    assert.ok(carrierRequests.some((item) => item.pathname === '/location/v1/points/PL_TEST01'));
-    assert.ok(carrierRequests.some((item) => item.pathname === '/api/v2/pudo/list/byshortcut'));
+    assert.equal(capturedCheckoutForms.length, 2);
+    assert.equal(carrierRequests.length, 0, 'Courier checkout must not depend on pickup-point API credentials.');
 
     const eventBody = JSON.stringify({
       id: 'evt_test_e2e1',
@@ -814,9 +823,9 @@ test('isolated checkout, order management, support upload, and transactional ema
     assert.equal(success.paymentStatus, 'paid');
     assert.equal(success.items[0].quantity, 11);
     assert.equal(success.items[0].variant, 'M');
-    assert.equal(success.shipping.amountTotal, 1299);
-    assert.equal(success.delivery.methodId, 'inpost-pickup');
-    assert.equal(success.delivery.pickupPoint.id, 'PL_TEST01');
+    assert.equal(success.shipping.amountTotal, 2499);
+    assert.equal(success.delivery.methodId, 'dpd-courier');
+    assert.equal(success.delivery.pickupPoint, null);
     const thankYouPage = await fetch(baseUrl + '/dziekujemy?session_id=' + sessionId);
     assert.equal(thankYouPage.status, 200);
     assert.match(await thankYouPage.text(), /id="successTitle"/);
@@ -852,6 +861,11 @@ test('isolated checkout, order management, support upload, and transactional ema
     assert.equal(orders.orders[0].fulfillmentStatus, 'new');
     assert.equal(orders.orders[0].items[0].quantity, 11);
     assert.equal(orders.orders[0].items[0].variant, 'M');
+    assert.equal(orders.orders[0].invoice.requested, true);
+    assert.equal(orders.orders[0].invoice.issueStatus, 'manual_pending');
+    assert.equal(orders.orders[0].invoice.id, '');
+    assert.equal(orders.orders[0].invoice.businessName, 'Rude Test sp. z o.o.');
+    assert.deepEqual(orders.orders[0].invoice.taxIds, [{ type: 'pl_nip', value: '1234567890' }]);
 
     await waitFor(() => smtpMessages.length === 1, 'First local email did not reach SMTP DATA.');
 

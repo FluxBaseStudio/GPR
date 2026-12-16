@@ -39,7 +39,6 @@
   const state = {
     items: readCart(),
     invoiceRequested: readInvoicePreference(),
-    invoiceReady: false,
     checkoutReady: false,
     delivery: { ...initialDeliverySelection, currency: 'pln', ratesConfirmed: false, ratesNote: '', inpostGeowidgetToken: '', countries: {}, optionsByCountry: {} },
     busy: false,
@@ -331,9 +330,7 @@
     if (invoiceWrap) invoiceWrap.hidden = state.items.length === 0;
     if (invoiceCheckbox) invoiceCheckbox.checked = state.invoiceRequested;
     const invoiceAvailability = document.getElementById('invoiceAvailability');
-    if (invoiceAvailability) invoiceAvailability.textContent = state.invoiceReady
-      ? 'Dane firmy i NIP uzupełnisz na bezpiecznej stronie płatności Stripe.'
-      : 'Faktury pojawią się po włączeniu płatnych faktur w Stripe.';
+    if (invoiceAvailability) invoiceAvailability.textContent = '';
     renderDelivery();
 
     const currencies = cartCurrencies();
@@ -411,11 +408,10 @@
     const selectedPickupUnavailable = selectedDelivery?.kind === 'pickup' && !selectedDelivery.pointSelectionReady;
     const selectedPickupMissing = selectedDelivery?.kind === 'pickup' && !state.delivery.pickupPoint;
     const amountTooLarge = checkoutAmountExceeded(Number.isSafeInteger(selectedDelivery?.amount) ? selectedDelivery.amount : 0);
-    checkoutButton.disabled = !state.items.length || !state.checkoutReady || (state.invoiceRequested && !state.invoiceReady) || mixedCurrencies || deliveryCurrencyMismatch || !selectedDelivery || selectedPickupUnavailable || selectedPickupMissing || amountTooLarge || !policiesAccepted?.checked || state.busy;
+    checkoutButton.disabled = !state.items.length || !state.checkoutReady || mixedCurrencies || deliveryCurrencyMismatch || !selectedDelivery || selectedPickupUnavailable || selectedPickupMissing || amountTooLarge || !policiesAccepted?.checked || state.busy;
     if (!state.items.length) checkoutButton.textContent = 'Koszyk jest pusty';
     else if (state.busy) checkoutButton.textContent = 'Przygotowuję płatność…';
     else if (!state.checkoutReady) checkoutButton.textContent = 'Zakupy online niedostępne';
-    else if (state.invoiceRequested && !state.invoiceReady) checkoutButton.textContent = 'Faktura chwilowo niedostępna';
     else if (mixedCurrencies) checkoutButton.textContent = 'Użyj jednej waluty';
     else if (deliveryCurrencyMismatch) checkoutButton.textContent = 'Dostawa niedostępna';
     else if (selectedPickupUnavailable) checkoutButton.textContent = 'Wybierz inną dostawę';
@@ -447,8 +443,6 @@
       checkoutStatus.textContent = 'Wybierz konkretny punkt odbioru na mapie.';
     } else if (amountTooLarge) {
       checkoutStatus.textContent = 'Łączna kwota zamówienia przekracza maksymalną kwotę transakcji. Zmniejsz liczbę sztuk.';
-    } else if (state.invoiceRequested && !state.invoiceReady) {
-      checkoutStatus.textContent = 'Faktury nie są jeszcze skonfigurowane. Odznacz tę opcję albo wróć po jej uruchomieniu.';
     } else if (state.notice) {
       checkoutStatus.textContent = state.notice;
     } else if (state.checkoutReady && state.items.length && !policiesAccepted?.checked) {
@@ -776,7 +770,6 @@
       if (!response.ok) return;
       const payload = await response.json();
       state.checkoutReady = Boolean(payload.readiness?.checkoutReady);
-      state.invoiceReady = Boolean(payload.readiness?.paidInvoiceEmailReady);
       state.delivery = {
         country: state.delivery.country,
         methodId: state.delivery.methodId,
@@ -790,7 +783,6 @@
       };
     } catch {
       state.checkoutReady = false;
-      state.invoiceReady = false;
     }
     renderCart();
   }

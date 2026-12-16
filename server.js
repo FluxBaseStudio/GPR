@@ -43,6 +43,9 @@ const DEPARTMENTS = new Set(['men', 'women', 'kids', 'all']);
 const CATEGORIES = new Set(['pants', 'blouses', 'hoodies', 'sweaters', 'accessories']);
 const SIZE_SELECTION_CATEGORIES = new Set(['pants', 'blouses', 'hoodies', 'sweaters']);
 const STORE_CLOTHING_SIZES = new Set(['S', 'M', 'L', 'XL', '2XL', '3XL']);
+// Known Stripe price entered as 1 PLN for a 3XL hoodie. Keep it out of the
+// catalog and reject it at checkout until the seller replaces the price in Stripe.
+const BLOCKED_STRIPE_PRICE_IDS = new Set(['price_1UluxmR5UEDuXAA6Z3snx464']);
 const SIZE_GUIDE_DEPARTMENTS = ['men', 'women', 'kids'];
 const SIZE_GUIDE_CATEGORIES = ['pants', 'blouses', 'hoodies'];
 // Monaco is outside the EU but is treated as French territory for EU customs rules.
@@ -169,7 +172,7 @@ const deliverySummaryNames = {
 };
 const deliveryCountryCount = Object.keys(deliveryConfig.countries || {}).length;
 const deliveryMethodSummaries = (Array.isArray(deliveryConfig.methods) ? deliveryConfig.methods : [])
-  .filter((method) => method && Array.isArray(method.countries))
+  .filter((method) => method && method.enabled !== false && Array.isArray(method.countries))
   .map((method) => {
     const count = method.countries.filter((country) => Object.hasOwn(deliveryConfig.countries || {}, country)).length;
     return `${deliverySummaryNames[method.id] || method.carrier || method.label || method.id} (${count})`;
@@ -353,10 +356,13 @@ async function requestDpdPickupApi(path, params) {
 }
 
 async function searchDpdPickupPoints(country, postalCodeValue, cityValue) {
+  const method = deliveryConfig.methods.find((candidate) => candidate.id === 'dpd-pickup');
+  if (!method || method.enabled === false) {
+    throw new HttpError(503, 'DPD Pickup jest tymczasowo wyłączony.', 'dpd_pickup_disabled');
+  }
   if (!dpdPickupVerificationReady()) {
     throw new HttpError(503, 'Punkty DPD Pickup nie są jeszcze skonfigurowane.', 'dpd_pickup_not_ready');
   }
-  const method = deliveryConfig.methods.find((candidate) => candidate.id === 'dpd-pickup');
   const countryCode = typeof country === 'string' ? country.toUpperCase() : '';
   const countryAlpha3 = DPD_PICKUP_COUNTRY_CODES[countryCode];
   if (!countryAlpha3 || !method?.countries?.includes(countryCode)) {
@@ -513,7 +519,7 @@ function deliveryOptionsForCountry(country) {
   const countryCode = typeof country === 'string' ? country.toUpperCase() : '';
   if (!/^[A-Z]{2}$/.test(countryCode) || !deliveryConfig.countries?.[countryCode]) return [];
   return (Array.isArray(deliveryConfig.methods) ? deliveryConfig.methods : [])
-    .filter((method) => Array.isArray(method.countries) && method.countries.includes(countryCode))
+    .filter((method) => method.enabled !== false && Array.isArray(method.countries) && method.countries.includes(countryCode))
     .map((method) => ({
       id: method.id,
       carrier: method.carrier,
@@ -633,14 +639,15 @@ function checkoutReadiness() {
   // validated separately at selection and again when creating the Stripe session.
   const deliveryReady = validDeliveryConfig && deliveryRatesConfirmed;
   const transactionalEmailReady = smtpReady(storeInfo);
-  const paidInvoiceEmailReady = process.env.STRIPE_PAID_INVOICE_EMAILS_CONFIRMED === 'true';
-  const checkoutReady = databaseReady && checkoutExplicitlyEnabled && catalogReady && webhookReady && deliveryReady && siteUrlIsSecure && livePaymentsSiteReady && storeLegalInfoReady && validContactEmail && transactionalEmailReady && taxConfigurationReady && customsExportReady && dataHandlingReady && adminSecurityReady && backupConfigurationReady;
+  // Keep the backup state observable for operations, but do not make a backup
+  // confirmation flag a checkout dependency. Persistent storage, signed
+  // webhooks, contact, legal and payment configuration remain required.
+  const checkoutReady = databaseReady && checkoutExplicitlyEnabled && catalogReady && webhookReady && deliveryReady && siteUrlIsSecure && livePaymentsSiteReady && storeLegalInfoReady && validContactEmail && transactionalEmailReady && taxConfigurationReady && customsExportReady && dataHandlingReady && adminSecurityReady;
   return {
     databaseReady,
     catalogReady,
     webhookReady,
     transactionalEmailReady,
-    paidInvoiceEmailReady,
     deliveryReady,
     deliveryRatesConfigured: validDeliveryConfig && deliveryRatesConfirmed,
     pickupSelectionReady,
@@ -1841,6 +1848,7 @@ async function runAdminRetentionCleanup(req, res) {
 
 function isStorePrice(price) {
   return Boolean(
+    !BLOCKED_STRIPE_PRICE_IDS.has(price?.id) &&
     price?.active &&
     price?.type === 'one_time' &&
     price?.billing_scheme === 'per_unit' &&
@@ -1948,7 +1956,6 @@ function publicStoreInfo() {
     readiness: {
       checkoutReady: readiness.checkoutReady,
       legalInfoReady: readiness.legalInfoReady,
-      paidInvoiceEmailReady: readiness.paidInvoiceEmailReady,
     },
   };
 }
@@ -1980,9 +1987,6 @@ async function createCheckout(req, res) {
     throw new HttpError(400, 'Przed płatnością zaakceptuj regulamin i potwierdź zapoznanie się z informacjami o zakupie.', 'policies_not_accepted');
   }
   const invoiceRequested = body?.invoiceRequested === true;
-  if (invoiceRequested && !checkoutReadiness().paidInvoiceEmailReady) {
-    throw new HttpError(503, 'Faktura z płatnością od razu będzie dostępna po włączeniu płatnych faktur i automatycznych wiadomości w Stripe.', 'paid_invoice_not_configured');
-  }
   if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 20) {
     throw new HttpError(400, 'Koszyk musi zawierać od 1 do 20 produktów.', 'invalid_cart');
   }
@@ -2097,8 +2101,6 @@ async function createCheckout(req, res) {
     form.set('custom_text[submit][message]', `Wybrane warianty: ${selectedVariants}`.slice(0, 1200));
   }
   if (invoiceRequested) {
-    form.set('invoice_creation[enabled]', 'true');
-    form.set('payment_method_collection', 'always');
     form.set('customer_creation', 'always');
     form.set('billing_address_collection', 'required');
     form.set('name_collection[business][enabled]', 'true');
@@ -2106,10 +2108,9 @@ async function createCheckout(req, res) {
     form.set('name_collection[individual][enabled]', 'true');
     form.set('name_collection[individual][optional]', 'false');
     form.set('tax_id_collection[enabled]', 'true');
-    form.set('invoice_creation[invoice_data][description]', 'Opłacone zamówienie Rude Gift Print');
     const submitMessage = [
       selectedVariants ? `Wybrane warianty: ${selectedVariants}` : '',
-      'Faktura zostanie wystawiona po opłaceniu zamówienia. Płatność jest wymagana od razu w tym procesie.',
+      'Płatność jest wymagana od razu. Fakturę wystawi i wyśle pracownik po opłaceniu zamówienia.',
     ].filter(Boolean).join(' · ');
     form.set('custom_text[submit][message]', submitMessage.slice(0, 1200));
   }
@@ -2251,6 +2252,7 @@ async function captureStripeOrder(sessionId, eventType, eventCreated) {
     invoice: {
       requested: session.metadata?.invoice_requested === 'true',
       id: typeof session.invoice === 'string' ? session.invoice : session.invoice?.id || '',
+      issueStatus: session.metadata?.invoice_requested === 'true' ? (paid ? 'manual_pending' : 'awaiting_payment') : '',
       businessName: typeof customerDetails.business_name === 'string' ? customerDetails.business_name.slice(0, 180) : '',
       taxIds: Array.isArray(customerDetails.tax_ids)
         ? customerDetails.tax_ids.slice(0, 5).map((taxId) => ({

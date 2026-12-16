@@ -607,9 +607,10 @@ function createOrderCard(order) {
     const invoiceDetails = [
       order.invoice.businessName ? `Firma: ${order.invoice.businessName}` : '',
       ...(Array.isArray(order.invoice.taxIds) ? order.invoice.taxIds.map((taxId) => `${taxId.type}: ${taxId.value}`) : []),
-      order.invoice.id ? `Numer Stripe: ${order.invoice.id}` : (paid ? 'Faktura oczekuje na potwierdzenie Stripe' : 'Faktura zostanie utworzona po płatności'),
+      order.invoice.id ? `Numer Stripe: ${order.invoice.id}` : '',
     ].filter(Boolean).join(' · ');
-    customerBlock.append(makeElement('small', 'admin-invoice-details', `Faktura z płatnością od razu${invoiceDetails ? ` · ${invoiceDetails}` : ''}`));
+    const invoiceStatus = paid ? 'do ręcznego wystawienia i wysłania' : 'do obsługi po opłaceniu';
+    customerBlock.append(makeElement('small', 'admin-invoice-details', `Faktura: ${invoiceStatus}${invoiceDetails ? ` · ${invoiceDetails}` : ''}`));
     const billingAddress = makeAddress({ shippingAddress: order.billingAddress });
     if (billingAddress !== 'Brak adresu dostawy w sesji Stripe') {
       customerBlock.append(makeElement('small', 'admin-invoice-details', `Adres do faktury: ${billingAddress}`));

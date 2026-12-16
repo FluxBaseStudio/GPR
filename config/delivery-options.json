@@ -59,6 +59,7 @@
     },
     {
       "id": "inpost-pickup",
+      "enabled": false,
       "carrier": "InPost",
       "label": "InPost · punkt odbioru",
       "kind": "pickup",
@@ -84,6 +85,7 @@
     },
     {
       "id": "dpd-pickup",
+      "enabled": false,
       "carrier": "DPD Pickup",
       "label": "DPD Pickup · punkt odbioru",
       "kind": "pickup",

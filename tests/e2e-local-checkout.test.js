@@ -878,6 +878,7 @@ test('isolated checkout, order management, support upload, and transactional ema
     assert.equal(orders.orders[0].invoice.requested, true);
     assert.equal(orders.orders[0].invoice.type, 'company');
     assert.equal(orders.orders[0].invoice.issueStatus, 'manual_pending');
+    assert.equal(orders.orders[0].invoice.history[0].source, 'webhook');
     assert.equal(orders.orders[0].invoice.id, '');
     assert.equal(orders.orders[0].invoice.businessName, 'Rude Test sp. z o.o.');
     assert.deepEqual(orders.orders[0].invoice.taxIds, [{ type: 'numer identyfikacji podatkowej', value: '1234567890' }]);
@@ -888,6 +889,25 @@ test('isolated checkout, order management, support upload, and transactional ema
     const statusChange = await expectJson(statusResponse);
     assert.equal(statusChange.order.fulfillmentStatus, 'processing');
     assert.equal(statusChange.emailQueued, true);
+
+    const invalidInvoiceStatusResponse = await request('PATCH', '/api/admin/orders/' + sessionId, {
+      status: 'processing', invoiceIssueStatus: 'automatically_sent',
+    }, cookie);
+    assert.equal((await expectJson(invalidInvoiceStatusResponse, 400)).error, 'invalid_invoice_status');
+
+    const invoiceSentResponse = await request('PATCH', '/api/admin/orders/' + sessionId, {
+      status: 'processing', trackingNumber: '', invoiceIssueStatus: 'sent',
+    }, cookie);
+    const invoiceSent = await expectJson(invoiceSentResponse);
+    assert.equal(invoiceSent.invoiceIssueStatusChanged, true);
+    assert.equal(invoiceSent.emailQueued, false, 'A manually sent invoice must not be sent by the store email queue.');
+    assert.equal(invoiceSent.order.invoice.issueStatus, 'sent');
+    assert.equal(invoiceSent.order.invoice.history.at(-1).source, 'admin');
+
+    const duplicateWebhookAfterInvoiceUpdate = await webhook();
+    await expectJson(duplicateWebhookAfterInvoiceUpdate);
+    const duplicatePreservedInvoice = await (await request('GET', '/api/admin/orders', undefined, cookie)).json();
+    assert.equal(duplicatePreservedInvoice.orders[0].invoice.issueStatus, 'sent', 'A duplicate webhook must preserve the employee invoice status.');
 
     const image = onePixelPng();
     const homepageUpload = await request('POST', '/api/admin/homepage/images', {
@@ -992,6 +1012,7 @@ test('isolated checkout, order management, support upload, and transactional ema
     orders = await (await request('GET', '/api/admin/orders', undefined, cookie)).json();
     const sentOrderEmails = orders.orders[0].emailNotifications.filter((item) => item.status === 'sent');
     assert.equal(sentOrderEmails.length, 2, 'Receipt and status-change emails should each send once despite duplicate webhooks.');
+    assert.equal(orders.orders[0].invoice.issueStatus, 'sent');
     const finalSupport = await (await request('GET', '/api/admin/support-requests', undefined, cookie)).json();
     assert.equal(finalSupport.requests[0].status, 'in_progress');
     assert.equal(finalSupport.requests[0].emailNotifications.filter((item) => item.status === 'sent').length, 1);

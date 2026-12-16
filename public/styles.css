@@ -593,6 +593,7 @@ body[data-page="shop"] .announcement span { color: #bf674c; }
 .admin-order-controls label { display: grid; gap: 6px; color: #77736b; font-size: 8px; font-weight: 800; letter-spacing: .8px; text-transform: uppercase; }
 .admin-order-controls select, .admin-order-controls input { min-width: 170px; height: 38px; border: 1px solid #d9d5cd; border-radius: 0; padding: 0 10px; background: #fff; color: #36352f; font: inherit; font-size: 10px; }
 .admin-tracking-field { flex: 1 1 220px; }
+.admin-invoice-status-field { flex: 0 1 190px; }
 .admin-order-controls .admin-tracking-field input { width: 100%; }
 .admin-cancel-note { max-width: 380px; margin: 0 auto 0 0; color: #92503f; font-size: 10px; line-height: 1.5; }
 .admin-save-status { height: 38px; border: 0; padding: 0 14px; background: #302f2a; color: #fff; font-size: 8px; font-weight: 900; letter-spacing: .6px; text-transform: uppercase; cursor: pointer; }
